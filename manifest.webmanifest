@@ -2,7 +2,7 @@
  "id": "/",
  "name": "Nivesh Sahayak Purchase",
  "short_name": "NS Purchase",
- "description": "Free purchase book: purchase bills, register, returns and supplier dues",
+ "description": "Free purchase book: purchase bills, register, returns, supplier dues, and bills read from photos in bulk",
  "start_url": "/",
  "scope": "/",
  "display": "standalone",
