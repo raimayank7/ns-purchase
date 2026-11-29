@@ -389,7 +389,7 @@ html.embed .hub-pick{top:0}
 /* the installed App (desk.js html.installed) opens like software: no website heading and introduction above the screens,
    no language menu in the top bar (it is in Settings: App › Additional features and My data › Settings) (owner, 2026-11-06) */
 html.installed:has(#app:not([data-secs])) :is(.hero,.app-about){display:none}   /* the full App only: door sites (#app data-secs) keep theirs */
-html.installed:has(#app:not([data-secs])) .hd [data-lang-pick]{display:none}
+html.installed:has(#app:not([data-secs])) .hd :is([data-lang-pick],.lang-menu){display:none}
 html.installed:has(#app:not([data-secs])) .hub{margin-top:14px}
 .nsf-lang{display:grid;gap:6px;max-width:420px}.nsf-lang select{min-height:44px}
 /* phones (owner, 2026-11-06): list tables as cards (app.js cardTables gives every cell its column name) and the screen's main
