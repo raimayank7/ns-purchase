@@ -225,14 +225,29 @@
   }
 
   /* ---------- screen ---------- */
-  var TABS = [['send', 'Send'], ['tpl', 'Templates'], ['acct', 'Accounts'], ['log', 'Reports'], ['stop', 'Do-not-send list'], ['auto', 'Automatic']];
+  var TABS = [['send', 'Send', 'send'], ['tpl', 'Templates', 'file'], ['acct', 'Accounts', 'phone'], ['log', 'Reports', 'chart'], ['stop', 'Do-not-send list', 'shield'], ['auto', 'Automatic', 'repeat']];
+  var LANGS = { en: 'English', hi: 'Hindi', pa: 'Punjabi' };
+  /* a template for reading: each {#var#} / {{1}} place shown as what goes there (the saved text itself never changes) */
+  function pretty(text, vars) {
+    var i = 0, out = '', last = 0; text = String(text || '');
+    text.replace(/\{#var#\}|\{\{\d+\}\}/gi, function (m, at) {
+      var v = (vars || [])[i++], f = M.FIELDS.filter(function (x) { return x[0] === v; })[0];
+      out += esc(text.slice(last, at)) + '<span class="mt-var" lang="en" dir="ltr">' + esc(f ? f[1] : m) + '</span>'; last = at + m.length; return m;
+    });
+    return out + esc(text.slice(last));
+  }
+  function sugVars(s, l) { return (l === 'en' ? s.vars : s[l + 'Vars']) || []; }
+  function slotsHtml(E) {
+    var n = M.slots(E.text);
+    return n ? '<p>What goes in each place:</p><ol>' + Array.apply(null, { length: n }).map(function (x, i) { return '<li>' + sel('data-tv="' + i + '" aria-label="Place ' + (i + 1) + '"', [['', 'Choose']].concat(M.FIELDS), (E.vars || [])[i] || '') + '</li>'; }).join('') + '</ol>' : '<p class="soft">This template has no places to fill.</p>';
+  }
   function html() {
     if (ST.set && ST.bizFor !== bizId()) { ST.set = null; ST.prev = null; ST.edit = null; }   /* another business shown: its own settings */
     if (!ST.set) { load().then(function () { A.show(); }); return '<p class="soft">Loading…</p>'; }
     var h = '<div class="pane-hd"><h2>' + esc(A.T('msg')) + '</h2></div>';
-    h += '<p class="hint">Send payment reminders, bill and payment messages, offers and greetings to your parties by WhatsApp or SMS. Free from your own WhatsApp number (NSBiz types each message; you press Send), like Tally, Busy and Vyapar reminders; or through an SMS or WhatsApp company you buy from, to send many at once. Your messages and contacts stay with you.</p>';
-    h += '<div class="tabs ms-tabs">' + TABS.map(function (t) { return '<button type="button" class="tab' + (ST.tab === t[0] ? ' on' : '') + '" data-mstab="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>';
-    if (ST.msg) h += '<p class="sb-note ms-prog">' + esc(ST.msg) + '</p>'; else if (ST.busy) h += '<p class="sb-note ms-prog">Sending…</p>';
+    h += '<p class="hint">Send payment reminders, bills, offers and greetings by WhatsApp or SMS. It is free from your own WhatsApp: NSBiz types each message and you press Send. To send many at once, add an account you buy from an SMS or WhatsApp company. Your messages and contacts stay with you.</p>';
+    h += '<div class="seg mt-tabs" role="group" aria-label="Parts of Messages">' + TABS.map(function (t) { return '<button type="button" class="btn sm" data-mstab="' + t[0] + '" data-ic="' + t[2] + '" aria-pressed="' + (ST.tab === t[0]) + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>';
+    if (ST.msg || ST.busy) h += '<p class="mt-note ms-prog" role="status">' + esc(ST.msg || 'Sending…') + '</p>';
     h += ({ send: sendHtml, tpl: tplHtml, acct: acctHtml, log: logHtml, stop: stopHtml, auto: autoHtml })[ST.tab]();
     return h;
   }
@@ -250,15 +265,15 @@
   function sendHtml() {
     var S = ST.set;
     if (ST.hand) return handHtml();
-    if (!S.tpls.length) return '<div class="card"><h3>Before the first message</h3><p>Add a message in <b>Templates</b>: ready wordings in English, Hindi and Punjabi are there. Choose <b>my own WhatsApp</b> and it goes free from your own WhatsApp number, like reminders from Busy or Vyapar: no company, no account, no cost.</p><p class="soft">To send hundreds without pressing Send for each one, buy SMS or WhatsApp from any company and add it in <b>Accounts</b> (optional).</p><div class="btns"><button type="button" class="btn primary" data-mstab="tpl">Templates</button></div></div>';
+    if (!S.tpls.length) return '<div class="card"><h3>Before the first message</h3><p>Add a message in <b>Templates</b>: ready wordings in English, Hindi and Punjabi are there. Choose <b>my own WhatsApp</b> and it goes free from your own WhatsApp number, like reminders from Busy or Vyapar: no company, no account, no cost.</p><p class="soft">To send hundreds without pressing Send for each one, buy SMS or WhatsApp from any company and add it in <b>Accounts</b> (optional).</p><div class="btns"><button type="button" class="btn primary" data-mstab="tpl" data-ic="file">Choose a ready message</button></div></div>';
     var groups = ST.groups || [];
-    var h = '<div class="card"><h3>1. The message</h3><p>' + sel('data-ms="tpl"', [['', 'Choose a template']].concat(S.tpls.map(function (t) { return [t.id, t.name + ' (' + chName(t.ch) + ', ' + (t.kind === 'promo' ? 'promotional' : 'service') + ', ' + ({ en: 'English', hi: 'Hindi', pa: 'Punjabi' }[t.lang] || t.lang) + ')']; })), ST.tpl) + '</p>';
+    var h = '<div class="card mt-form"><h3>1. The message</h3><p>' + sel('data-ms="tpl" aria-label="The message"', [['', 'Choose a template']].concat(S.tpls.map(function (t) { return [t.id, t.name + ' (' + chName(t.ch) + ', ' + (t.kind === 'promo' ? 'promotional' : 'service') + ', ' + (LANGS[t.lang] || t.lang) + ')']; })), ST.tpl) + '</p>';
     var tpl = tplOf(ST.tpl);
     if (tpl && tpl.vars.indexOf('text') >= 0) h += '<p><label>Text for the message <input data-ms="text" value="' + esc(ST.text) + '" maxlength="30" placeholder="up to 30 letters, e.g. Happy Diwali"></label></p>';
-    if (tpl) h += '<p class="soft ms-tpltext">' + esc(tpl.text) + '</p>';
-    h += '<h3>2. Who gets it</h3><p>' + sel('data-ms="src"', [['dues', 'Parties with dues'], ['customers', 'All customers'], ['suppliers', 'All suppliers'], ['group', 'A party group'], ['excel', 'A list from Excel or CSV']], ST.src) +
+    if (tpl) h += '<p class="mt-text" lang="' + esc(tpl.lang) + '">' + pretty(tpl.text, tpl.vars) + '</p>';
+    h += '<h3>2. Who gets it</h3><p>' + sel('data-ms="src" aria-label="Who gets it"', [['dues', 'Parties with dues'], ['customers', 'All customers'], ['suppliers', 'All suppliers'], ['group', 'A party group'], ['excel', 'A list from Excel or CSV']], ST.src) +
       (ST.src === 'dues' ? ' <label>owing at least Rs <input type="number" data-ms="min" value="' + esc(ST.min) + '" min="0" style="width:8em"></label>' : '') +
-      (ST.src === 'group' ? ' ' + sel('data-ms="group"', [['', 'Choose']].concat(groups.map(function (g) { return [g.id, g.name]; })), ST.group) : '') +
+      (ST.src === 'group' ? ' ' + sel('data-ms="group" aria-label="Party group"', [['', 'Choose']].concat(groups.map(function (g) { return [g.id, g.name]; })), ST.group) : '') +
       (ST.src === 'excel' ? ' <label class="btn" for="ms-xl">Choose the list</label><input type="file" id="ms-xl" class="sr" accept=".xlsx,.xls,.csv">' + (ST.list ? ' <span class="soft">' + ST.list.length + ' rows (columns become fields: name, mobile and any other)</span>' : '') : '') + '</p>' +
       '<div class="btns"><button type="button" class="btn primary" data-msdo="preview">Preview</button></div></div>';
     if (ST.prev) {
@@ -278,13 +293,17 @@
   }
   function tplHtml() {
     var S = ST.set, E = ST.edit && ST.edit.k === 'tpl' ? ST.edit.v : null;
-    var h = '<div class="card"><h3>Your templates</h3>' + (S.tpls.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">Name</th><th class="l">Kind</th><th class="l">Template</th><th></th></tr></thead><tbody>' + S.tpls.map(function (t) {
-      return '<tr><td class="l">' + esc(t.name) + '</td><td class="l">' + esc(chName(t.ch)) + ', ' + (t.kind === 'promo' ? 'promotional' : 'service') + ', ' + esc(t.lang) + (isOwn(t.ch) ? '' : '<br><span class="soft">ID ' + esc(t.tid || '-') + '</span>') + '</td><td class="l">' + esc(t.text) + '</td><td><button type="button" class="btn sm" data-msedit="' + t.id + '">Change</button> <button type="button" class="btn sm" data-msdel="' + t.id + '">Delete</button></td></tr>';
-    }).join('') + '</tbody></table></div>' : '<p class="soft">None yet.</p>') + '<div class="btns"><button type="button" class="btn primary" data-msnew="tpl">Add a template</button></div></div>';
-    h += '<div class="card"><h3>Ready wordings to get approved</h3><p class="soft">Ask your SMS company to register these on DLT (or on WhatsApp) exactly as written, then add each with the Template ID they give you. {#var#} is a place NSBiz fills (party name, amount and so on; up to 30 letters each).</p>' +
-      M.SUGGEST.map(function (s) { return '<div class="ms-sug"><b>' + esc(s.name) + '</b> <span class="soft">(' + (s.kind === 'promo' ? 'promotional' : 'service') + ')</span>' + ['en', 'hi', 'pa'].map(function (l) { return '<p><span class="soft">' + { en: 'English', hi: 'Hindi', pa: 'Punjabi' }[l] + ':</span> ' + esc(s[l]) + ' <button type="button" class="btn sm" data-msuse="' + s.id + '|' + l + '">Use</button></p>'; }).join('') + '</div>'; }).join('') + '</div>';
-    if (E) {
-      var n = M.slots(E.text);
+    var h = E ? tplForm(E) : '';   /* first, so Use / Change / Add a template opens it in view */
+    h += '<div class="card"><h3>Your templates</h3>' + (S.tpls.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">Name</th><th class="l">Kind</th><th class="l">Template</th><th></th></tr></thead><tbody>' + S.tpls.map(function (t) {
+      return '<tr><td class="l">' + esc(t.name) + '</td><td class="l">' + esc(chName(t.ch)) + ', ' + (t.kind === 'promo' ? 'promotional' : 'service') + ', ' + esc(LANGS[t.lang] || t.lang) + (isOwn(t.ch) ? '' : '<br><span class="soft">ID ' + esc(t.tid || '-') + '</span>') + '</td><td class="l" lang="' + esc(t.lang) + '">' + pretty(t.text, t.vars) + '</td><td class="mt-acts"><button type="button" class="btn sm" data-msedit="' + t.id + '">Change</button> <button type="button" class="btn sm" data-msdel="' + t.id + '">Delete</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="soft">None yet. Press Use beside a ready wording below, or write your own.</p>') + '<div class="btns"><button type="button" class="btn primary" data-msnew="tpl">Add a template</button></div></div>';
+    h += '<div class="card"><h3>Ready wordings</h3><p class="soft">Press <b>Use</b>, check it and save it. From your own WhatsApp it needs no approval. NSBiz fills in each marked place.</p><details class="mt-dlt"><summary>Sending through an SMS or WhatsApp company?</summary><p class="soft">Press <b>Copy</b> and ask the company to register that exact text on DLT (or on WhatsApp). Then add the template here with the Template ID they give you. In the copied text each place is written {#var#}, with up to 30 letters each on DLT; WhatsApp writes them {{1}}, {{2}} instead.</p></details>' +
+      M.SUGGEST.map(function (s) { return '<div class="ms-sug"><b>' + esc(s.name) + '</b> <span class="soft">(' + (s.kind === 'promo' ? 'promotional' : 'service') + ')</span>' + ['en', 'hi', 'pa'].map(function (l) { var what = esc(s.name + ', ' + LANGS[l]); return '<div class="mt-sug"><span class="soft">' + LANGS[l] + '</span><span lang="' + l + '">' + pretty(s[l], sugVars(s, l)) + '</span><span class="mt-acts"><button type="button" class="btn sm" data-ic="plus" data-msuse="' + s.id + '|' + l + '" aria-label="Use: ' + what + '">Use</button> <button type="button" class="btn sm" data-ic="copy" data-mscopy="' + s.id + '|' + l + '" aria-label="Copy: ' + what + '">Copy</button></span></div>'; }).join('') + '</div>'; }).join('') + '</div>';
+    return h;
+  }
+  function tplForm(E) {
+    var h = '';
+    {
       h += '<div class="card ms-edit"><h3>' + (E.id ? 'Change the template' : 'New template') + '</h3><div class="mg-dbf">' +
         '<label>Name <input data-te="name" value="' + esc(E.name) + '"></label>' +
         '<label>Sent by ' + sel('data-te="ch"', [['mywa', 'My own WhatsApp (free)'], ['mysms', 'My phone\'s SMS (free, from a phone)'], ['sms', 'An SMS company (DLT)'], ['wa', 'A WhatsApp company (API)']], E.ch) + '</label>' +
@@ -292,20 +311,20 @@
         '<label>Language ' + sel('data-te="lang"', [['en', 'English'], ['hi', 'Hindi'], ['pa', 'Punjabi']], E.lang) + '</label>' +
         (isOwn(E.ch) ? '' : '<label>' + (E.ch === 'wa' ? 'WhatsApp template name' : 'DLT Template ID') + ' <input data-te="tid" value="' + esc(E.tid) + '"></label>') + '</div>' +
         '<p><label>' + (isOwn(E.ch) ? 'Your message (places as {#var#}; change the words as you like)' : 'Exact approved text (' + (E.ch === 'wa' ? 'places as {{1}}, {{2}}' : 'places as {#var#}') + ')') + '<textarea data-te="text" rows="3" style="width:100%">' + esc(E.text) + '</textarea></label></p>' +
-        (n ? '<p>What goes in each place:</p><ol>' + Array.apply(null, { length: n }).map(function (x, i) { return '<li>' + sel('data-tv="' + i + '"', [['', 'Choose']].concat(M.FIELDS), (E.vars || [])[i] || '') + '</li>'; }).join('') + '</ol>' : '<p class="soft">This template has no places to fill.</p>') +
+        '<div class="mt-slots">' + slotsHtml(E) + '</div>' +
         '<div class="btns"><button type="button" class="btn primary" data-msok="tpl">Save the template</button> <button type="button" class="btn" data-msx>Cancel</button></div></div>';
     }
     return h;
   }
   function acctHtml() {
     var S = ST.set, E = ST.edit && ST.edit.k === 'acct' ? ST.edit.v : null;
-    var h = '<div class="card"><h3>Your SMS and WhatsApp accounts</h3>' + (S.accts.length ? '<ul>' + S.accts.map(function (a) { return '<li><b>' + esc(a.name) + '</b> (' + (a.ch === 'wa' ? 'WhatsApp' : 'SMS') + (a.sender ? ', sender ' + esc(a.sender) : '') + ') <button type="button" class="btn sm" data-msacc="' + a.id + '">Change</button> <button type="button" class="btn sm" data-msadel="' + a.id + '">Delete</button></li>'; }).join('') + '</ul>' : '<p class="soft">None, and none is needed: templates sent by <b>my own WhatsApp</b> or <b>my phone\'s SMS</b> go free from your own number. Add an account only if you buy SMS or WhatsApp from a company, to send many without pressing Send for each.</p>') +
+    var h = '', list = '<div class="card"><h3>Your SMS and WhatsApp accounts</h3>' + (S.accts.length ? '<ul class="mt-list">' + S.accts.map(function (a) { return '<li><span><b>' + esc(a.name) + '</b> (' + (a.ch === 'wa' ? 'WhatsApp' : 'SMS') + (a.sender ? ', sender ' + esc(a.sender) : '') + ')</span><span class="mt-acts"><button type="button" class="btn sm" data-msacc="' + a.id + '">Change</button> <button type="button" class="btn sm" data-msadel="' + a.id + '">Delete</button></span></li>'; }).join('') + '</ul>' : '<p class="soft">None, and none is needed: templates sent by <b>my own WhatsApp</b> or <b>my phone\'s SMS</b> go free from your own number. Add an account only if you buy SMS or WhatsApp from a company, to send many without pressing Send for each.</p>') +
       '<div class="btns"><button type="button" class="btn primary" data-msnew="acct">Add an account</button></div>' +
       '<p class="soft">NSBiz is free. With a company account it sends straight from your device to that company, like any SMS software: you pay only that company, and your DLT registration (sender ID and templates) is with them under your own business.</p>' +
       (DESK ? '<p class="soft">Passwords and keys are kept locked on this computer (Windows protection).</p>' : '<p class="soft">In a browser, passwords and keys are kept only on this device. Many SMS companies do not take messages straight from a browser: NSBiz for Windows sends through any company.</p>') + '</div>';
     if (E) {
       var pre = M.PRESETS.filter(function (p) { return p.id === E.preset; })[0];
-      h += '<div class="card ms-edit"><h3>' + (E.id ? 'Change the account' : 'New account') + '</h3><p>' + sel('data-ae="preset"', [['', 'Choose your company']].concat(M.PRESETS.map(function (p) { return [p.id, p.name]; })).concat([['paste', 'Another company: paste the address it gave me']]), E.preset) + '</p>';
+      h += '<div class="card ms-edit"><h3>' + (E.id ? 'Change the account' : 'New account') + '</h3><p>' + sel('data-ae="preset" aria-label="Your company"', [['', 'Choose your company']].concat(M.PRESETS.map(function (p) { return [p.id, p.name]; })).concat([['paste', 'Another company: paste the address it gave me']]), E.preset) + '</p>';
       if (E.preset === 'paste') h += '<p><label>The address your SMS company gave you for sending (with your own details and a sample number and message in it)<textarea data-ae="paste" rows="3" style="width:100%" placeholder="http://sms.example.in/api/sendhttp.php?user=...&password=...&sender=...&mobile=...&message=...">' + esc(ST.paste) + '</textarea></label></p><div class="btns"><button type="button" class="btn" data-msdo="parse">Read the address</button></div>';
       if (pre && pre.note) h += '<p class="soft">' + esc(pre.note) + '</p>';
       if (E.url) {
@@ -322,13 +341,15 @@
       }
       h += '</div>';
     }
-    if (S.accts.length) h += '<div class="card"><h3>Test</h3><p><label>My mobile <input data-ms="me" value="' + esc(S.me || '') + '" placeholder="98xxxxxxxx"></label> ' + sel('data-ms="testtpl"', [['', 'with template…']].concat(S.tpls.map(function (t) { return [t.id, t.name]; })), ST.testTpl || '') + ' <button type="button" class="btn" data-msdo="test">Send a test to me</button></p></div>';
+    h += list;
+    if (S.accts.length) h += '<div class="card mt-form"><h3>Test</h3><p><label>My mobile <input data-ms="me" value="' + esc(S.me || '') + '" placeholder="98xxxxxxxx"></label> ' + sel('data-ms="testtpl" aria-label="Template for the test"', [['', 'with template…']].concat(S.tpls.map(function (t) { return [t.id, t.name]; })), ST.testTpl || '') + ' <button type="button" class="btn" data-msdo="test">Send a test to me</button></p></div>';
     return h;
   }
   function logHtml() {
     var L = ST.log.slice().reverse(), ok = L.filter(function (l) { return l.ok; }).length;
+    if (!L.length) return '<div class="card"><h3>Sent messages</h3><p class="soft">No messages sent yet. Every message you send is listed here with its result. Your limit is ' + (ST.set.cap || 1000) + ' messages a day.</p><div class="btns"><button type="button" class="btn primary" data-mstab="send" data-ic="send">Send a message</button></div></div>';
     return '<div class="card"><h3>Sent messages</h3><p>' + L.length + ' in the log: ' + ok + ' sent, ' + (L.length - ok) + ' failed. Today: ' + sentToday() + ' of your limit of ' + (ST.set.cap || 1000) + '.</p>' +
-      '<div class="btns"><button type="button" class="btn" data-msdo="xl">Export to Excel</button> <button type="button" class="btn" data-msdo="resend">Send the failed ones again</button></div>' +
+      '<div class="btns"><button type="button" class="btn" data-msdo="xl">Export to Excel</button> ' + (ok < L.length ? '<button type="button" class="btn" data-msdo="resend">Send the failed ones again</button>' : '') + '</div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">When</th><th class="l">Party</th><th class="l">Mobile</th><th class="l">Template</th><th class="l">Result</th></tr></thead><tbody>' +
       L.slice(0, 300).map(function (l) { return '<tr><td class="l">' + esc(new Date(l.at).toLocaleString()) + '</td><td class="l">' + esc(l.name) + '</td><td class="l">' + esc(l.to) + '</td><td class="l">' + esc(l.tpl) + (l.auto ? ' <span class="soft">(automatic)</span>' : '') + '</td><td class="l">' + (l.ok ? '<span class="ok">' + (l.own ? esc(l.ref || 'opened') : 'sent') + '</span>' : '<span class="bad">' + (l.own ? 'not sent' : 'failed') + '</span> ' + esc(l.why)) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
@@ -336,13 +357,14 @@
     var k = Object.keys(ST.set.stop);
     return '<div class="card"><h3>Never send to these numbers</h3><p class="soft">Numbers that asked to stop (a STOP reply, a call) or that you do not want to message. They are left out of every message.</p>' +
       '<p><label>Add numbers (one per line or with commas)<textarea data-ms="stopadd" rows="3" style="width:100%"></textarea></label></p><div class="btns"><button type="button" class="btn primary" data-msdo="stopadd">Add</button></div>' +
-      (k.length ? '<ul>' + k.sort().map(function (m) { return '<li>' + esc(m) + ' <button type="button" class="btn sm" data-msunstop="' + m + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="soft">The list is empty.</p>') +
-      '<h3>Daily limit</h3><p><label>At most <input type="number" data-ms="cap" value="' + esc(ST.set.cap || 1000) + '" min="1" style="width:8em"> messages a day</label> <button type="button" class="btn" data-msdo="cap">Save</button></p></div>';
+      (k.length ? '<ul class="mt-list">' + k.sort().map(function (m) { return '<li><span>' + esc(m) + '</span><button type="button" class="btn sm" data-msunstop="' + m + '" aria-label="Remove ' + m + '">Remove</button></li>'; }).join('') + '</ul>' : '<p class="soft">The list is empty.</p>') + '</div>' +
+      '<div class="card"><h3>Daily limit</h3><p><label>At most <input type="number" data-ms="cap" value="' + esc(ST.set.cap || 1000) + '" min="1" style="width:8em"> messages a day</label> <button type="button" class="btn" data-msdo="cap">Save</button></p></div>';
   }
   function autoHtml() {
     var au = ST.set.auto, opts = [['', 'Off']].concat(ST.set.tpls.filter(function (t) { return t.kind !== 'promo'; }).map(function (t) { return [t.id, t.name]; }));
     return '<div class="card"><h3>Automatic messages</h3><p class="soft">When a sale bill is saved, or money is received, NSBiz sends the party the template you choose here (only for entries saved after you switch it on, and only while NSBiz is open). With a template sent by your own WhatsApp or phone, NSBiz asks "Send it on WhatsApp?" right after saving, and one click opens WhatsApp with the message typed in.</p>' +
-      '<p><label>New sale bill ' + sel('data-ms="autobill"', opts, au.bill || '') + '</label></p><p><label>Money received ' + sel('data-ms="autopaid"', opts, au.paid || '') + '</label></p>' +
+      (opts.length < 2 ? '<p>Save a service message in <b>Templates</b> first, then choose it here.</p>' : '') +
+      '<div class="mg-dbf mt-two"><label>New sale bill ' + sel('data-ms="autobill"', opts, au.bill || '') + '</label><label>Money received ' + sel('data-ms="autopaid"', opts, au.paid || '') + '</label></div>' +
       '<div class="btns"><button type="button" class="btn primary" data-msdo="auto">Save</button></div>' + (ST.set.autoSince ? '<p class="soft">On since ' + esc(new Date(ST.set.autoSince).toLocaleString()) + '.</p>' : '') + '</div>';
   }
 
@@ -418,6 +440,7 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', link); else link();
   })();
   A.addSection('msg', html, function (pane) {
+    if (ST.toForm) { var fm = $('.ms-edit', pane); if (fm) { ST.toForm = 0; fm.scrollIntoView({ block: 'start' }); var ff = $('input,select', fm); if (ff) ff.focus({ preventScroll: true }); } }
     var fx = $('#ms-xl', pane); if (fx) fx.addEventListener('change', function () {
       var f = fx.files[0]; fx.value = ''; if (!f) return;
       readList(f).then(function (L) { ST.list = L; ST.prev = null; ST.msg = ''; A.show(); }, function (e) { ST.msg = e.message; A.show(); });
@@ -439,18 +462,29 @@
         else { E.preset = v; E.url = ''; }
         A.show(); return;
       }
-      if (s.getAttribute('data-te') === 'text' || s.getAttribute('data-te') === 'ch') { readTplForm(pane); A.show(); }
+      if (s.getAttribute('data-te') === 'ch') { readTplForm(pane); A.show(); }
+    });
+    /* only the list of places follows the typing: redrawing the screen on leaving the box swallowed the first press on Save (29 Nov 2026) */
+    pane.addEventListener('input', function (e) {
+      var box = $('.mt-slots', pane); if (!box || !ST.edit || e.target.getAttribute('data-te') !== 'text') return;
+      var shown = $$('[data-tv]', box).length, keep = (ST.edit.v.vars || []).slice(), E = readTplForm(pane);
+      for (var i = E.vars.length; i < keep.length; i++) E.vars[i] = keep[i];   /* a place deleted and typed again keeps its choice */
+      if (M.slots(E.text) !== shown) box.innerHTML = slotsHtml(E);
     });
     pane.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return; var v;
       if ((v = b.getAttribute('data-mstab'))) { ST.tab = v; ST.edit = null; ST.msg = ''; A.show(); return; }
       if ((v = b.getAttribute('data-msdo'))) { act(v, pane); return; }
-      if ((v = b.getAttribute('data-msnew'))) { ST.edit = { k: v, v: v === 'tpl' ? blankTpl() : { id: '', preset: '', ch: 'sms', url: '' } }; ST.msg = ''; A.show(); return; }
-      if ((v = b.getAttribute('data-msedit'))) { ST.edit = { k: 'tpl', v: JSON.parse(JSON.stringify(tplOf(v))) }; A.show(); return; }
-      if ((v = b.getAttribute('data-msacc'))) { ST.edit = { k: 'acct', v: JSON.parse(JSON.stringify(ST.set.accts.filter(function (a) { return a.id === v; })[0])) }; A.show(); return; }
+      if ((v = b.getAttribute('data-msnew'))) { ST.edit = { k: v, v: v === 'tpl' ? blankTpl() : { id: '', preset: '', ch: 'sms', url: '' } }; ST.msg = ''; ST.toForm = 1; A.show(); return; }
+      if ((v = b.getAttribute('data-msedit'))) { ST.edit = { k: 'tpl', v: JSON.parse(JSON.stringify(tplOf(v))) }; ST.msg = ''; ST.toForm = 1; A.show(); return; }
+      if ((v = b.getAttribute('data-msacc'))) { ST.edit = { k: 'acct', v: JSON.parse(JSON.stringify(ST.set.accts.filter(function (a) { return a.id === v; })[0])) }; ST.msg = ''; ST.toForm = 1; A.show(); return; }
+      if ((v = b.getAttribute('data-mscopy'))) {
+        var cp = v.split('|'), cs = M.SUGGEST.filter(function (x) { return x.id === cp[0]; })[0], said = function (t) { if (NS.toast) NS.toast(t); };
+        (navigator.clipboard ? navigator.clipboard.writeText(cs[cp[1]]) : Promise.reject()).then(function () { said('Copied. Paste it for your SMS company.'); }, function () { said('Could not copy on this device. Press Use and copy the text from the form.'); }); return;
+      }
       if ((v = b.getAttribute('data-msuse'))) {
         var p = v.split('|'), sg = M.SUGGEST.filter(function (x) { return x.id === p[0]; })[0];
-        ST.edit = { k: 'tpl', v: Object.assign(blankTpl(), { name: sg.name + ' (' + { en: 'English', hi: 'Hindi', pa: 'Punjabi' }[p[1]] + ')', kind: sg.kind, lang: p[1], text: sg[p[1]], vars: (p[1] === 'en' ? sg.vars : sg[p[1] + 'Vars']).slice() }) }; A.show(); return;
+        ST.edit = { k: 'tpl', v: Object.assign(blankTpl(), { name: sg.name + ' (' + LANGS[p[1]] + ')', kind: sg.kind, lang: p[1], text: sg[p[1]], vars: sugVars(sg, p[1]).slice() }) }; ST.msg = ''; ST.toForm = 1; A.show(); return;
       }
       if ((v = b.getAttribute('data-msdel'))) { (NS.ask ? NS.ask('Delete this template?') : Promise.resolve(confirm('Delete this template?'))).then(function (y) { if (!y) return; ST.set.tpls = ST.set.tpls.filter(function (t) { return t.id !== v; }); save().then(function () { A.show(); }); }); return; }
       if ((v = b.getAttribute('data-msadel'))) { (NS.ask ? NS.ask('Delete this account? Its password or key is removed from this device too.') : Promise.resolve(confirm('Delete?'))).then(function (y) { if (!y) return; ST.set.accts = ST.set.accts.filter(function (a) { return a.id !== v; }); secretSave(v, {}); save().then(function () { A.show(); }); }); return; }
@@ -465,7 +499,7 @@
         if (T0.vars.slice(0, n).some(function (x) { return !x; }) || T0.vars.length < n) { ST.msg = 'Choose what goes in every place.'; A.show(); return; }
         T0.vars = T0.vars.slice(0, n);
         if (!T0.id) { T0.id = uid(); ST.set.tpls.push(T0); } else ST.set.tpls = ST.set.tpls.map(function (t) { return t.id === T0.id ? T0 : t; });
-        ST.edit = null; save().then(function () { ST.msg = 'Template saved.'; A.show(); }); return;
+        ST.edit = null; save().then(function () { ST.msg = 'Template saved.'; A.show(); if (NS.toast) NS.toast(ST.msg); }); return;
       }
       if (b.getAttribute('data-msok') === 'acct') {
         var E = readAcctForm(pane), sec = Object.assign({}, E._sec || {}); delete E._sec;
@@ -475,7 +509,7 @@
         var anySec = Object.keys(sec).some(function (k) { return sec[k]; });
         if (anySec) E.hasSecret = true;
         ST.set.accts = ST.set.accts.filter(function (a) { return a.id !== E.id; }).concat([E]);
-        (anySec ? secretSave(E.id, sec) : Promise.resolve()).then(save).then(function () { ST.edit = null; ST.paste = ''; ST.msg = 'Account saved.'; A.show(); });
+        (anySec ? secretSave(E.id, sec) : Promise.resolve()).then(save).then(function () { ST.edit = null; ST.paste = ''; ST.msg = 'Account saved.'; A.show(); if (NS.toast) NS.toast(ST.msg); });
       }
     });
   });
