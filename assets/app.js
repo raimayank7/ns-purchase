@@ -430,7 +430,7 @@
     if (r) r.addEventListener('click', function () { (NS.ask ? NS.ask(T('sm_conf')) : Promise.resolve(confirm(T('sm_conf')))).then(function (ok) { if (!ok) return; r.disabled = true; NSSample.remove().then(function () { NS.toast(T('sm_gone')); show(); }); }); });
   }
   function bizBar() {
-    /* up to 4 businesses: one button each, one tap switches; more: one button that opens the list (also Alt S, the title bar and the status bar) */
+    /* up to 4 businesses: one button each, one tap switches; more: one button that opens the list (also F3, the title bar and the status bar) */
     var bz = C.biz.length < 2 ? '' : C.biz.length <= 4 ? '<span class="bz-tabs" role="group" aria-label="' + esc(T('biz')) + '">' + C.biz.map(function (b) {
       var on = BIZ && b.id === BIZ.id;
       return '<button type="button" class="bz-tab" data-noic data-bizgo="' + esc(b.id) + '" aria-pressed="' + on + '" title="' + esc(b.name) + '">' + esc(b.name) + '</button>'; }).join('') + '</span>'
@@ -753,16 +753,16 @@
     else if (b.hasAttribute('data-vprint')) { var v = C.doc.filter(function (x) { return x.id === b.getAttribute('data-vprint'); })[0]; if (v) printVoucher(v); }
   }
 
-  /* ---------- switch business: one list, reachable from every screen (title bar, status bar, Alt S) ---------- */
+  /* ---------- switch business: one list, reachable from every screen (title bar, status bar, F3) ---------- */
   var bzDlg = null, chipEl = null;
   function bizChip() {
     if (DOOR) return;
     var nav = $('.hd nav'), many = C.biz.length > 1 && !!BIZ;
     if (!chipEl && nav) {
-      chipEl = document.createElement('button'); chipEl.type = 'button'; chipEl.className = 'btn sm bz-chip'; chipEl.setAttribute('data-noic', ''); chipEl.setAttribute('aria-haspopup', 'dialog'); chipEl.setAttribute('aria-keyshortcuts', 'Alt+S');
+      chipEl = document.createElement('button'); chipEl.type = 'button'; chipEl.className = 'btn sm bz-chip'; chipEl.setAttribute('data-noic', ''); chipEl.setAttribute('aria-haspopup', 'dialog'); chipEl.setAttribute('aria-keyshortcuts', 'F3');
       chipEl.addEventListener('click', switchBiz); nav.insertBefore(chipEl, nav.firstChild);
     }
-    if (chipEl) { chipEl.hidden = !many; if (many) { chipEl.innerHTML = '<b>' + esc(BIZ.name) + '</b> <span aria-hidden="true">▾</span>'; chipEl.title = T('biz') + ' (Alt S)'; chipEl.setAttribute('aria-label', T('biz') + ': ' + BIZ.name); } }
+    if (chipEl) { chipEl.hidden = !many; if (many) { chipEl.innerHTML = '<b>' + esc(BIZ.name) + '</b> <span aria-hidden="true">▾</span>'; chipEl.title = T('biz') + ' (F3)'; chipEl.setAttribute('aria-label', T('biz') + ': ' + BIZ.name); } }
     var sb = $('[data-s-biz]');
     if (sb && BIZ) { sb.textContent = BIZ.name; sb.hidden = false; sb.classList.toggle('can', many); if (many && !sb._bz) { sb._bz = 1; sb.addEventListener('click', function () { if (C.biz.length > 1) switchBiz(); }); } }
   }
@@ -1489,6 +1489,7 @@
       d = billFromForm();
       if (!d.items.length) { NS.toast(T('need', { f: T('items') }), 'bad'); return; }
       var lb0 = lineBad(d, form); if (lb0) { NS.toast(lb0[1], 'bad'); if (lb0[0]) lb0[0].focus(); return; }
+      var pc = k === 'pbill' && window.NSApp.pbillCheck && NSApp.pbillCheck(d, form); if (pc) { NS.toast(pc[1], 'bad'); if (pc[0]) pc[0].focus(); return; }   /* GST TDS part (gtdsbook.js) */
       if (rec) d = Object.assign(rec, d, { id: rec.id });
       var dup = k === 'pbill' && C.doc.filter(function (x) { return x.type === 'pbill' && x.kind !== 'return' && x.id !== (rec && rec.id) && key(x.no) === key(d.no) && key(B.partyName(x)) === key(party) && key(x.seller && x.seller.name) === key(bizName()); })[0];
       if (dup && !NS.okSync(T('samebill', { no: d.no, p: party }))) return;   /* (a check before saving the App's own entry; NS.ask is used where Save waits for an answer) */
@@ -1505,9 +1506,9 @@
         if (mode === 'credit' || k !== 'pbill') return saved;
         /* paid at once: a payment entry linked to this bill */
         var v = { type: 'voucher', app: 1, forBill: true, no: nextNo('voucher', 'PV', saved.date), date: saved.date, paper: 'a4', design: vtd('voucher', '', 'design') || 'classic', copies: 1, copyLabel: 'orig', tdsSec: '', tdsRate: '', rcm: false, rcmRate: '18', prep: '', appr: '', status: '',
-          seller: sellerCopy(), buyer: { name: party, addr: '', phone: '', gstin: saved.buyer.gstin, pan: '' }, mode: mode, ref: '', alloc: [{ id: saved.id, no: saved.no, amt: r2(saved.total - B.tdsBk(saved)) }],
-          lines: [{ desc: 'Payment against bill ' + saved.no, head: 'Supplier payment', amt: r2(saved.total - B.tdsBk(saved)) }] };   /* TDS cut on the bill is not paid to the supplier (S-20) */
-        v.total = r2(saved.total - B.tdsBk(saved)); setBacct(v, bankVal(form, 'f-bank'));
+          seller: sellerCopy(), buyer: { name: party, addr: '', phone: '', gstin: saved.buyer.gstin, pan: '' }, mode: mode, ref: '', alloc: [{ id: saved.id, no: saved.no, amt: r2(saved.total - B.cutBk(saved)) }],
+          lines: [{ desc: 'Payment against bill ' + saved.no, head: 'Supplier payment', amt: r2(saved.total - B.cutBk(saved)) }] };   /* TDS (S-20) and GST TDS cut on the bill are not paid to the supplier */
+        v.total = r2(saved.total - B.cutBk(saved)); setBacct(v, bankVal(form, 'f-bank'));
         return NSStore.put('doc', v);
       }).then(done);
     }
@@ -1708,6 +1709,7 @@
     vh: function () { return { chgBlock: chgBlock, chgOut: chgOut, fld: fld, inp: inp, sel: sel, partyList: partyList, savePartyRole: savePartyRole, drawLines: drawLines, drawSum: drawSum, form: function () { return form; }, cur: function () { return F; } }; },
     door: function () { return DOOR; }, banks: banks, bankFld: bankFld, bankSync: bankSync, bankWire: bankWire, bankVal: bankVal, setBacct: setBacct, bankLabel: bankLabel, bankSum: bankSum, banksMeta: function () { return BANKS; }, whenReady: whenReady, switchBiz: switchBiz, setBiz: setBiz, printVoucher: printVoucher, quickEntry: quickEntry
   };
+  window.NSApp.pbillNow = function () { return F && F.kind === 'pbill' && form && form.isConnected && $('#f-party', form) ? billFromForm() : null; };   /* gtdsbook.js: the purchase bill as typed */
   window.NSApp.redrawLines = function () { if (F && F.lines && form && form.isConnected) drawLines(); };   /* cfields.js: a line field made from the open form shows at once */
   /* desk.js frVs: while an entry screen is open inside the frame, the App's own Back row steps aside; a frame kept on the shelf
      may come back with one still open, so the App looks again each time it shows a frame */

@@ -1,14 +1,14 @@
 /* GST TDS deducted (GSTR-7) and ITC distribution by an Input Service Distributor (GSTR-6): two App screens, #gtds and #isd
-   (owner 20 Nov 2026: "Build GSTR-7 and GSTR-6"). Records kept in the data home as documents of type 'gsttds' and 'isddist';
-   they are not posted in the books (post the TDS with a journal: supplier Dr, GST TDS payable Cr). Each screen fills the
-   department's offline tool (.xlsm) through NS.xlFill, the template downloaded once from gst.gov.in and kept on the device.
+   (owner 20 Nov 2026: "Build GSTR-7 and GSTR-6"). GSTR-7 lists the GST TDS ticked on purchase bills (d.gstTds: posted in the books,
+   gtdscore.js NSGtds.rows) and the records of type 'gsttds' typed here (not posted); a record of a bill that carries its own GST TDS is
+   shown but not counted. 'isddist' = a saved GSTR-6 distribution (not posted). Each screen fills the department's offline tool (.xlsm) through NS.xlFill, the template downloaded once from gst.gov.in and kept on the device.
    GSTR-7 (s.51 of the CGST Act): 2% of the taxable value paid when a contract is above Rs 2.5 lakh: IGST 2% for a supplier in another
    state, CGST 1% + SGST 1% in the same state. GSTR-6 (s.20, rule 39): the month's input-service credit split between the branches by
    their share; a branch in another state gets all of it as IGST, a branch in the same state gets IGST as IGST and CGST/SGST as they are.
    Screen words: English (the App is English only). */
 (function () {
   'use strict';
-  var A = window.NSApp, B = window.NSBooks; if (!A || !B) return;
+  var A = window.NSApp, B = window.NSBooks, G = window.NSGtds; if (!A || !B || !G) return;
   var $ = NS.$, $$ = NS.$$, esc = NS.esc, num = NS.num, money = NS.money;
   var r2 = function (n) { return Math.round((+n || 0) * 100) / 100; }, m = function (n) { return money(n, false); };
   function key(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
@@ -27,23 +27,42 @@
 
   /* ---------- GSTR-7: GST TDS deducted ---------- */
   function tdsSplit(paid, supState) { var t = r2(paid * 0.02), inter = supState && supState !== myState(); return inter ? { igst: t, cgst: 0, sgst: 0 } : { igst: 0, cgst: r2(paid * 0.01), sgst: r2(paid * 0.01) }; }
-  function tdsList() { return A.mine().filter(function (d) { return d.type === 'gsttds' && !d.deleted && inMonth(d.date); }).sort(A.byDate); }
-  function tdsSuggest() {   /* purchase bills of the month with a taxable value of Rs 2.5 lakh or more and no deduction recorded yet */
+  function tdsAll() { return G.rows(A.mine(), ST.month); }   /* bills and typed records of the month, double ones marked dup */
+  function tdsList() { return G.counted(tdsAll()); }         /* what goes into GSTR-7 */
+  function billOf(id) { return A.mine().filter(function (x) { return x.id === id; })[0]; }
+  function tdsSuggest() {   /* purchase bills of the month with a taxable value above Rs 2.5 lakh and no deduction recorded yet */
     var done = {}; A.mine().forEach(function (d) { if (d.type === 'gsttds' && d.ref) done[d.ref] = 1; });
-    return A.mine().filter(function (d) { return d.type === 'pbill' && d.kind !== 'return' && !d.deleted && !d.cancelled && inMonth(d.date) && !done[d.id] && B.itemTotals(d).taxable >= 250000; });
+    return A.mine().filter(function (d) { return d.type === 'pbill' && d.kind !== 'return' && !d.deleted && !d.cancelled && inMonth(d.date) && !done[d.id] && !B.gstTds(d).amt && B.itemTotals(d).taxable > G.LIMIT; });
   }
+  /* what is posted for the month (purchase bills) less what Pay tax has paid for it */
+  function tdsDue() {
+    var t = G.total(tdsList().filter(function (x) { return x.posted; })), p = G.paidFor(A.mine(), ST.month), o = { post: r2(t.igst + t.cgst + t.sgst), paid: r2(p.igst + p.cgst + p.sgst), left: 0, gst: {} };
+    ['igst', 'cgst', 'sgst'].forEach(function (h) { var v = r2(Math.max(0, t[h] - p[h])); o.left = r2(o.left + v); if (v) o.gst[h] = { tax: v }; });
+    return o;
+  }
+  /* a bill deducted in this month can be dated up to 6 months earlier: read the earlier years when they are not open */
+  function older() { if (!A.needYears) return; var y = +ST.month.slice(0, 4), m0 = +ST.month.slice(5, 7) - 7; if (m0 < 0) { m0 += 12; y--; } A.needYears(y + '-' + ('0' + (m0 + 1)).slice(-2) + '-01'); }
   function tdsHtml() {
-    var L = tdsList(), S = tdsSuggest(), tot = L.reduce(function (a, d) { a.paid += num(d.paid); a.igst += num(d.igst); a.cgst += num(d.cgst); a.sgst += num(d.sgst); return a; }, { paid: 0, igst: 0, cgst: 0, sgst: 0 });
+    older();
+    var all = tdsAll(), L = G.counted(all), S = tdsSuggest(), tot = G.total(L), due = tdsDue(), tax = r2(tot.igst + tot.cgst + tot.sgst), notPosted = r2(tax - due.post);
     return '<div class="pane-hd"><h2>GST TDS deducted (GSTR-7)</h2></div>' +
-      '<p class="soft">For government offices and notified bodies that deduct GST TDS (section 51) when paying a supplier under a contract above Rs 2.5 lakh: 2% of the taxable value, as IGST for a supplier in another state, else 1% CGST + 1% SGST. Pay it by the 10th of the next month and file GSTR-7. Post it in the books with a journal (supplier Dr, GST TDS payable Cr).</p>' +
+      '<p class="soft">For those who must deduct GST TDS (section 51): government offices, notified bodies, and registered buyers of notified scrap from registered suppliers (metal scrap of Chapters 72 to 81 from 10 October 2024; used cooking oil 1518, plastic 3915, tyre 4004 and electrical and electronics waste 8549 from 1 November 2026), when the contract is above Rs 2.5 lakh without GST. It is 2% of the value without GST: IGST between states, else 1% CGST + 1% SGST. Pay it and file GSTR-7 by the 10th of the next month.</p>' +
+      '<p class="soft">Tick <b>GST TDS deducted</b> on the purchase bill: it is posted in the books (supplier Dr, GST TDS payable Cr) and listed here by itself. A deduction typed on this screen is only for GSTR-7 and is not posted.</p>' +
       '<div class="tools-row">' + monthPick() + '</div>' +
       '<div class="tiles"><div class="tile"><span>Amount paid</span><b>' + m(tot.paid) + '</b></div><div class="tile"><span>IGST</span><b>' + m(tot.igst) + '</b></div><div class="tile"><span>CGST</span><b>' + m(tot.cgst) + '</b></div><div class="tile"><span>SGST/UTGST</span><b>' + m(tot.sgst) + '</b></div></div>' +
+      (tax || due.paid ? '<div class="card"><h3>In the books</h3><p>Posted from purchase bills: <b>' + money(due.post) + '</b>. Paid with Pay tax for this month: <b>' + money(due.paid) + '</b>. Still to pay: <b>' + money(due.left) + '</b>.' +
+        (notPosted > 0.004 ? ' Not posted (typed here): <b>' + money(notPosted) + '</b>; it needs its own journal.' : '') + '</p>' +
+        (due.left && A.acx ? '<button type="button" class="btn" data-gtpay>Pay this GST TDS</button>' : '') + '</div>' : '') +
       '<div class="quick no-print">' + utilButtons('gstr7', 'GSTR-7') + '</div>' +
-      (S.length ? '<div class="card"><h3>Bills of Rs 2.5 lakh or more this month</h3><ul class="rows">' + S.map(function (d) { var t = B.itemTotals(d); return '<li><span>' + esc((d.buyer && d.buyer.name) || '') + ' · ' + esc(d.no || '') + ' · ' + A.ldate(d.date) + ' · taxable ' + m(t.taxable) + '</span><button type="button" class="btn sm" data-gtadd="' + d.id + '">Record 2% TDS</button></li>'; }).join('') + '</ul></div>' : '') +
-      '<div class="card"><h3>Add a deduction by hand</h3><div class="tools-row"><label>Supplier GSTIN <input data-gt="gstin" maxlength="15"></label><label>Supplier name <input data-gt="name"></label><label>Bill no. <input data-gt="no"></label><label>Bill date <input type="date" data-gt="ddate"></label>' +
+      (S.length ? '<div class="card"><h3>Bills above Rs 2.5 lakh this month</h3><p class="soft">Bills without GST TDS. The limit is on the contract, so check which of them it applies to. Open the bill and tick GST TDS deducted to post it; Record 2% TDS adds it to GSTR-7 only, without posting.</p><ul class="rows">' + S.map(function (d) { var t = B.itemTotals(d); return '<li><div class="ln"><span>' + esc((d.buyer && d.buyer.name) || '') + ' · ' + esc(d.no || '') + ' · ' + A.ldate(d.date) + ' · taxable ' + m(t.taxable) + '</span></div><div class="acts"><button type="button" class="btn sm" data-gtopen="' + esc(d.id) + '">Open the bill</button><button type="button" class="btn sm" data-gtadd="' + esc(d.id) + '">Record 2% TDS</button></div></li>'; }).join('') + '</ul></div>' : '') +
+      '<div class="card"><h3>Add a deduction by hand</h3><p class="soft">Not posted in the books. For a purchase bill saved here, use the tick on the bill instead.</p><div class="tools-row"><label>Supplier GSTIN <input data-gt="gstin" maxlength="15"></label><label>Supplier name <input data-gt="name"></label><label>Bill no. <input data-gt="no"></label><label>Bill date <input type="date" data-gt="ddate"></label>' +
       '<label>Bill value <input data-gt="value" inputmode="decimal"></label><label>Amount paid (taxable) <input data-gt="paid" inputmode="decimal"></label><label>Date deducted <input type="date" data-gt="date" value="' + esc(ST.month + '-28') + '"></label><button type="button" class="btn" data-gtsave>Save</button></div></div>' +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Supplier (deductee)</th><th>Bill</th><th class="n">Paid</th><th class="n">IGST</th><th class="n">CGST</th><th class="n">SGST</th><th></th></tr></thead><tbody>' +
-      (L.map(function (d) { return '<tr><td>' + A.ldate(d.date) + '</td><td>' + esc(d.name || '') + '<br><span class="soft">' + esc(d.gstin) + '</span></td><td>' + esc(d.no || '') + ' · ' + A.ldate(d.ddate) + '</td><td class="n">' + m(d.paid) + '</td><td class="n">' + m(d.igst) + '</td><td class="n">' + m(d.cgst) + '</td><td class="n">' + m(d.sgst) + '</td><td><button type="button" class="btn sm" data-gtdel="' + d.id + '">Delete</button></td></tr>'; }).join('') || '<tr><td colspan="8" class="soft">No deduction recorded this month.</td></tr>') + '</tbody></table></div>';
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Supplier (deductee)</th><th>Bill</th><th class="n">Paid</th><th class="n">IGST</th><th class="n">CGST</th><th class="n">SGST</th><th>In the books</th><th></th></tr></thead><tbody>' +
+      (all.map(function (d) {
+        return '<tr><td>' + A.ldate(d.date) + '</td><td>' + esc(d.name) + '<br><span class="soft">' + esc(d.gstin) + '</span></td><td>' + esc(d.no) + ' · ' + A.ldate(d.ddate) + '</td><td class="n">' + m(d.paid) + '</td><td class="n">' + m(d.igst) + '</td><td class="n">' + m(d.cgst) + '</td><td class="n">' + m(d.sgst) + '</td>' +
+          '<td>' + (d.dup ? 'Not counted: the purchase bill has its own GST TDS. Delete this entry.' : d.posted ? 'Posted with the purchase bill' + (d.ddate !== d.date ? ', on ' + A.ldate(d.ddate) : '') : 'Not posted') + '</td>' +
+          '<td>' + (d.src === 'bill' ? '<button type="button" class="btn sm" data-gtopen="' + esc(d.id) + '">Open the bill</button>' : '<button type="button" class="btn sm" data-gtdel="' + esc(d.id) + '">Delete</button>') + '</td></tr>';
+      }).join('') || '<tr><td colspan="9" class="soft">No deduction recorded this month.</td></tr>') + '</tbody></table></div>';
   }
   function tdsSave(o) {
     var st = String(o.gstin || '').slice(0, 2), sp = tdsSplit(num(o.paid), st);
@@ -52,6 +71,10 @@
   }
   function tdsWire(pane) {
     common(pane);
+    $$('[data-gtopen]', pane).forEach(function (b) { b.addEventListener('click', function () { var d = billOf(b.getAttribute('data-gtopen')); if (d) A.openForm('pbill', { rec: d }); }); });
+    var pay = $('[data-gtpay]', pane); if (pay) pay.addEventListener('click', function () {   /* the Pay tax form filled for this month (a new record) */
+      var dt = NS.today(); A.acx.forms.taxpay({ type: 'taxpay', no: A.acx.nextNo('taxpay', 'TX', dt), kind: 'gtds', date: dt, mode: 'bank', period: ST.month, gst: tdsDue().gst });
+    });
     $$('[data-gtadd]', pane).forEach(function (b) { b.addEventListener('click', function () {
       var d = A.mine().filter(function (x) { return x.id === b.getAttribute('data-gtadd'); })[0]; if (!d) return; var t = B.itemTotals(d), s = d.buyer || {};
       tdsSave({ ref: d.id, gstin: g15(s.gstin), name: s.name || '', no: d.no || '', ddate: d.date, value: r2(t.total), paid: r2(t.taxable), date: d.date });
@@ -130,7 +153,7 @@
     var L = tdsList(); if (!L.length) return Promise.reject(new Error('empty'));
     return book.sheet('Home').then(function (H) { H.set('B7', g15(me().gstin)); H.set('D7', fy(ST.month)); H.set('E7', MON[+ST.month.slice(5, 7) - 1]); })
       .then(function () { return book.sheet('3 TDS'); }).then(function (S) {
-        S.putRows(6, L.map(function (d) { return ['', d.gstin, String(d.name || '').slice(0, 250), d.no || '', dmy(d.ddate || d.date, '/'), num(d.value), num(d.paid), num(d.igst), num(d.cgst), num(d.sgst), 'Add']; }));
+        S.putRows(6, L.map(function (d) { return ['', d.gstin, String(d.name || '').slice(0, 250), d.no || '', dmy(d.ddate || d.date, '/'), num(d.value), num(d.paid), num(d.igst), num(d.cgst), num(d.sgst), 'Add']; }));   /* L: counted rows only, never a bill twice */
         return L.length;
       });
   }

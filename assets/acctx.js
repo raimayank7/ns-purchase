@@ -8,7 +8,7 @@
            books.js posts Dr cash/bank + TDS receivable, Cr inc:<head>.
      WP-4  Pay tax (same section): record 'taxpay' { type, no TX/YY-YY/001, date, seller, kind, mode, ref, period, notes, narr, total }
            kind 'gst' (challan PMT-06: gst.<igst|cgst|sgst|cess>.<tax|int|pen|fee|oth> into the electronic cash ledger),
-           'tds' / 'tcs' (sec, tax, int, fee), 'adv' advance or self-assessment tax (amount, to 'drw' for a proprietor else
+           'gtds' (GST TDS of purchase bills, GSTR-7: gst.<igst|cgst|sgst>.<tax|int|fee>), 'tds' / 'tcs' (sec, tax, int, fee), 'adv' advance or self-assessment tax (amount, to 'drw' for a proprietor else
            'oca'), refunds 'gstref' (gst.<head>.tax) and 'itref' (amount, to). Postings: books.js taxPay(). The GSTR-3B set-off
            ('gstset') is made on gstr3b.niveshsahayak.in after filing (gstr3b.js) and listed here.
      WP-3  "Write off" next to Record payment on every unpaid bill: record 'wo' { type, no WO/YY-YY/001, date, seller, buyer, side recv | pay,
@@ -154,14 +154,15 @@
 
   /* ---------- section: other income and taxes ---------- */
   /* ---------- WP-4: pay tax ---------- */
-  var HEADS4 = ['igst', 'cgst', 'sgst', 'cess'], MIN4 = ['tax', 'int', 'pen', 'fee', 'oth'], TAXK = ['gst', 'tds', 'tcs', 'pf', 'esi', 'pt', 'lwf', 'adv', 'gstref', 'itref'];
+  var HEADS4 = ['igst', 'cgst', 'sgst', 'cess'], MIN4 = ['tax', 'int', 'pen', 'fee', 'oth'], GRID = { gst: MIN4, gtds: ['tax', 'int', 'fee'], gstref: ['tax'] }, TAXK = ['gst', 'gtds', 'tds', 'tcs', 'pf', 'esi', 'pt', 'lwf', 'adv', 'gstref', 'itref'];
+  function kindT(p, k) { return k === 'gtds' ? NS.t('gtv.' + p) : T(p + '_' + k); }   /* words of a kind: name (k) and help (kh) */
   var HNAME = { igst: 'IGST', cgst: 'CGST', sgst: 'SGST/UTGST', cess: 'Cess' };
   var TDSSEC = ['194C', '194J', '194I', '194H', '194A', '194Q', '192'];
   function ownerTo() { var b = A.biz() || {}, t = b.btype || 'prop'; return t === 'prop' ? 'drw' : 'oca'; }
   function taxForm(rec) {
     var r = rec || { kind: 'gst', date: today(), mode: 'bank', period: today().slice(0, 7) };
     open(A.T('d_taxpay'), '<div class="fg">' +
-      fld('ax-kind', T('kind'), sel('ax-kind', r.kind, TAXK.map(function (k) { return [k, T('k_' + k)]; })), { wide: 1 }) +
+      fld('ax-kind', T('kind'), sel('ax-kind', r.kind, TAXK.map(function (k) { return [k, kindT('k', k)]; })), { wide: 1 }) +
       '<p class="soft f wide" data-axkh aria-live="polite"></p>' +
       fld('ax-date', A.T('date'), inp('ax-date', r.date, { type: 'date', req: 1 })) +
       fld('ax-per', T('per'), inp('ax-per', r.period || '', { type: 'month' }), { hint: T('perh') }) +
@@ -184,7 +185,7 @@
       var d = Object.assign(rec ? JSON.parse(JSON.stringify(rec)) : { type: 'taxpay', no: nextNo('taxpay', 'TX', date) }, { kind: k, date: date, seller: sellerCopy(), mode: val('ax-mode'), ref: val('ax-ref'), period: k === 'adv' || k === 'itref' ? '' : val('ax-per'), notes: val('ax-note') });
       ['gst', 'sec', 'tax', 'int', 'fee', 'amount', 'to'].forEach(function (x) { delete d[x]; });
       bankSet(d, 'ax-bank');
-      if (k === 'gst' || k === 'gstref') d.gst = readGrid(k);
+      if (GRID[k]) d.gst = readGrid(k);
       else if (/^(tds|tcs|pf|esi|pt|lwf)$/.test(k)) { var m = /^(tds|tcs)$/.test(k) && /(19\d\w*|206\w*)/.exec(val('ax-sec')); d.sec = /^(tds|tcs)$/.test(k) ? (m ? m[1] : val('ax-sec')) : ''; d.tax = r2(num(val('ax-tax'))); d['int'] = r2(num(val('ax-int'))); d.fee = r2(num(val('ax-fee'))); }
       else { d.amount = r2(num(val('ax-amt'))); d.to = ownerTo(); }
       if (/^(tds|tcs)$/.test(k)) {   /* S-22: challan identification (BSR code 7 digits, serial 5 digits) */
@@ -199,22 +200,22 @@
       saved(d);
     }, function (f) {
       function grid(k) {
-        var cols = k === 'gst' ? MIN4 : ['tax'], old = rec && rec.kind === k && rec.gst || {};
+        var cols = GRID[k], old = rec && rec.kind === k && rec.gst || {};
         $('[data-axgrid]', f).style.setProperty('--n', cols.length);   /* columns in acx.css */
-        $('[data-axgrid]', f).innerHTML = '<span class="h"></span>' + cols.map(function (c) { return '<span class="h c">' + esc(T(k === 'gst' ? 'm_' + c : 'refamt')) + '</span>'; }).join('') +
-          HEADS4.map(function (h) {
-            return '<span class="rl">' + HNAME[h] + '</span>' + cols.map(function (c) { var v = old[h] && old[h][c]; return '<input id="ax-g-' + h + '-' + c + '" inputmode="decimal" dir="ltr" aria-label="' + esc(HNAME[h] + ' ' + T(k === 'gst' ? 'm_' + c : 'refamt')) + '" placeholder="' + esc(T(k === 'gst' ? 'm_' + c : 'refamt')) + '" value="' + esc(v ? v : '') + '">'; }).join('');
+        $('[data-axgrid]', f).innerHTML = '<span class="h"></span>' + cols.map(function (c) { return '<span class="h c">' + esc(T(k !== 'gstref' ? 'm_' + c : 'refamt')) + '</span>'; }).join('') +
+          (k === 'gtds' ? HEADS4.slice(0, 3) : HEADS4).map(function (h) {
+            return '<span class="rl">' + HNAME[h] + '</span>' + cols.map(function (c) { var v = old[h] && old[h][c]; return '<input id="ax-g-' + h + '-' + c + '" inputmode="decimal" dir="ltr" aria-label="' + esc(HNAME[h] + ' ' + T(k !== 'gstref' ? 'm_' + c : 'refamt')) + '" placeholder="' + esc(T(k !== 'gstref' ? 'm_' + c : 'refamt')) + '" value="' + esc(v ? v : '') + '">'; }).join('');
           }).join('');
       }
       var shown = '';
       function upd() {
         var k = val('ax-kind');
-        if (k !== shown) { shown = k; if (k === 'gst' || k === 'gstref') grid(k); }
-        $('[data-axgst]', f).hidden = !(k === 'gst' || k === 'gstref');
+        if (k !== shown) { shown = k; if (GRID[k]) grid(k); }
+        $('[data-axgst]', f).hidden = !GRID[k]; $('legend', $('[data-axgst]', f)).textContent = k === 'gtds' ? kindT('k', k) : T('gstl');
         $('[data-axtds]', f).hidden = !/^(tds|tcs|pf|esi|pt|lwf)$/.test(k); $('[data-axch]', f).hidden = !(k === 'tds' || k === 'tcs'); $('#ax-sec', f).closest('.f').hidden = !(k === 'tds' || k === 'tcs');
         $('[data-axadv]', f).hidden = !(k === 'adv' || k === 'itref');
         $('#ax-per', f).closest('.f').hidden = k === 'adv' || k === 'itref';
-        $('[data-axkh]', f).textContent = T('kh_' + k) + (k === 'adv' || k === 'itref' ? ' ' + T(ownerTo() === 'drw' ? 'todrw' : 'tooca') : '');
+        $('[data-axkh]', f).textContent = kindT('kh', k) + (k === 'gtds' ? ' ' + gtdsLeft() : '') + (k === 'adv' || k === 'itref' ? ' ' + T(ownerTo() === 'drw' ? 'todrw' : 'tooca') : '');
         var d = { kind: k, gst: readGrid(k), tax: val('ax-tax'), 'int': val('ax-int'), fee: val('ax-fee'), amount: val('ax-amt') };
         var tot = NSBooks.taxPay(d).total;
         $('[data-axsum]', f).textContent = tot ? T(k === 'gstref' || k === 'itref' ? 'gotback' : 'paid', { a: money(tot) }) : '';
@@ -222,13 +223,18 @@
       f.addEventListener('input', upd); f.addEventListener('change', upd); upd();
     });
   }
+  /* GST TDS still payable in the books (purchase bills less what was paid) */
+  function gtdsLeft() {
+    var acc = B.accounts(A.mine(), A.bizName());
+    return NS.t('gtv.left', { i: money(r2(-(acc['gsttds-igst'] || 0))), c: money(r2(-(acc['gsttds-cgst'] || 0))), s: money(r2(-(acc['gsttds-sgst'] || 0))) });
+  }
   /* the challan grid as { head: { minor head: amount } } (refunds: only 'tax') */
   function readGrid(k) {
-    var o = {}, cols = k === 'gst' ? MIN4 : ['tax'];
+    var o = {}, cols = GRID[k] || [];
     HEADS4.forEach(function (h) { cols.forEach(function (c) { var e = $('#ax-g-' + h + '-' + c, form), v = e ? r2(num(e.value)) : 0; if (v) (o[h] = o[h] || {})[c] = v; }); });
     return o;
   }
-  var ENK = { gst: 'GST paid (challan PMT-06)', tds: 'TDS paid', tcs: 'TCS paid', pf: 'PF paid (ECR challan)', esi: 'ESI paid', pt: 'Professional tax paid', lwf: 'Labour welfare fund paid', adv: 'Advance or self-assessment tax', gstref: 'GST refund received', itref: 'Income-tax refund received' };
+  var ENK = { gst: 'GST paid (challan PMT-06)', gtds: 'GST TDS paid (GSTR-7)', tds: 'TDS paid', tcs: 'TCS paid', pf: 'PF paid (ECR challan)', esi: 'ESI paid', pt: 'Professional tax paid', lwf: 'Labour welfare fund paid', adv: 'Advance or self-assessment tax', gstref: 'GST refund received', itref: 'Income-tax refund received' };
   function gstsetName(d) { return T('setfor', { p: d.label || d.per || '' }); }
 
   /* ---------- WP-3: write-off of a bill's balance ---------- */
@@ -331,7 +337,7 @@
   function rowName(d) {
     var h = d.head && H.find(d.head);
     if (d.type === 'oinc') return (h ? H.label(h) : d.head) + (d.payer ? ' · ' + d.payer : '');
-    if (d.type === 'taxpay') return T('k_' + d.kind) + (d.period ? ' · ' + d.period : '') + (d.ref ? ' · ' + d.ref : '');
+    if (d.type === 'taxpay') return kindT('k', d.kind) + (d.period ? ' · ' + d.period : '') + (d.ref ? ' · ' + d.ref : '');
     if (d.type === 'gstset') return gstsetName(d);
     if (d.type === 'wo') return W('r_' + d.side + '_' + d.reason) + ' · ' + (d.buyer && d.buyer.name || '') + (d.alloc && d.alloc[0] && d.alloc[0].no ? ' · ' + d.alloc[0].no : '');
     if (d.type === 'pdd') return W('pddrow', { p: d.pct, t: money(num(d.target)) });

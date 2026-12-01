@@ -285,6 +285,7 @@
   var DRAW = null;
   window.addEventListener('scroll', function (e) { if (PS && DRAW && PS.inp.isConnected && !(POPE && e.target instanceof Node && POPE.contains(e.target))) DRAW(); }, true);
   window.addEventListener('resize', function () { if (PS && DRAW && PS.inp.isConnected) DRAW(); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { if (PS && DRAW && PS.inp.isConnected) DRAW(); });
   function colMap() { return COLD || (BS && BS.map) || {}; }
   function colCount() {
     if (!BS || !BS.rows) return '';
@@ -433,9 +434,10 @@
       P.innerHTML = PS.items.length ? PS.items.map(function (it, j) {
         return '<div class="bi-opt' + (j === PS.hi ? ' on' : '') + '" role="option" aria-selected="' + (j === PS.hi) + '" data-bio="' + j + '">' + (it.L ? '<span>' + esc(it.L.name) + '</span><small>' + esc(BI('lk_' + it.L.lab)) + '</small>' : '<span>' + esc(BI('new_' + it.nw, { n: q })) + '</span><small>' + esc(BI('new')) + '</small>') + '</div>';
       }).join('') : '<div class="bi-none">' + esc(BI('nomatch')) + '</div>';
-      var r = PS.inp.getBoundingClientRect(), vh = window.innerHeight || 700, below = vh - r.bottom;
+      var r = PS.inp.getBoundingClientRect(), vh = window.innerHeight || 700, see = NS.seen(), below = see.bottom - r.bottom, above = r.top - see.top, up = below < 240 && above > below;   /* the part above a phone's keyboard */
       P.style.left = Math.max(4, Math.min(r.left, (window.innerWidth || 1000) - 300)) + 'px'; P.style.minWidth = Math.max(260, r.width) + 'px';
-      if (below < 240 && r.top > below) { P.style.top = ''; P.style.bottom = (vh - r.top + 2) + 'px'; } else { P.style.bottom = ''; P.style.top = (r.bottom + 2) + 'px'; }
+      P.style.maxHeight = Math.max(96, Math.min(290, (up ? above : below) - 6)) + 'px';
+      if (up) { P.style.top = ''; P.style.bottom = (vh - r.top + 2) + 'px'; } else { P.style.bottom = ''; P.style.top = (r.bottom + 2) + 'px'; }
       P.hidden = false; PS.inp.setAttribute('aria-expanded', 'true');
       var on = P.querySelector('.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
     }
