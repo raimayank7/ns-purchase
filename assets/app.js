@@ -1108,7 +1108,11 @@
     var qc = $('[data-qecus]', form); if (qc) qc.addEventListener('click', qeCustomize);
     var so = $('#f-shipon', form); if (so) so.addEventListener('change', function () { $('#f-shipbox', form).hidden = !so.checked; if (so.checked) $('#f-shname', form).focus(); });
     sdWire(form);
+    if (NS.pickSet) NS.pickSet(form);
     dlg.showModal();
+    /* touch screens: the cursor waits for a tap, so no keyboard and no list opens by itself (owner 1 Dec 2026) */
+    var h0 = NS.isTouch && NS.isTouch() && $('[data-form-title]', dlg);
+    if (h0) { h0.tabIndex = -1; h0.focus({ preventScroll: true }); return; }
     var first = F.quick ? $('#f-party,#f-cat', form) : $('input:not([type=date]),select', form); if (first && (F.quick || !first.value)) first.focus(); else { var any = $('input:not([type=hidden]):not([type=checkbox]),select', form); if (any) any.focus(); }   /* never leave the cursor on Back (P2-14: Contra) */
   }
   function chqFields(out, c) {
@@ -1483,7 +1487,7 @@
       if ($('#f-note', form) && $('#f-note', form).value.trim()) d.narr = $('#f-note', form).value.trim(); else delete d.narr;   /* A-26: narration in the ledgers and Tally */
       var cq = chqFromForm(); if (cq) d.chq = cq; else delete d.chq;
       jobs.push(savePartyRole(party, out ? 'supplier' : 'customer'));
-      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(function (saved) { return markPaid(saved); }).then(done);
+      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(kept).then(function (saved) { return markPaid(saved); }).then(done);
     }
     if (k === 'pbill' || k === 'pret') {
       d = billFromForm();
@@ -1502,7 +1506,7 @@
         if (!hit) jobs.push(NSStore.put('item', { desc: it.desc, hsn: it.hsn, unit: it.unit, rate: '', prate: it.rate, gst: it.gst, kind: 'goods' }));
         else if (k === 'pbill' && num(it.rate) && num(it.rate) !== num(hit.prate)) jobs.push(NSStore.put('item', Object.assign({}, hit, { prate: it.rate })));   /* the purchase rate only, never the sale rate */
       });
-      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(function (saved) {
+      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(kept).then(function (saved) {
         if (mode === 'credit' || k !== 'pbill') return saved;
         /* paid at once: a payment entry linked to this bill */
         var v = { type: 'voucher', app: 1, forBill: true, no: nextNo('voucher', 'PV', saved.date), date: saved.date, paper: 'a4', design: vtd('voucher', '', 'design') || 'classic', copies: 1, copyLabel: 'orig', tdsSec: '', tdsRate: '', rcm: false, rcmRate: '18', prep: '', appr: '', status: '',
@@ -1561,7 +1565,7 @@
       if (window.NSApp.formSave) NSApp.formSave(k, d, form, F);
       if (!d.vno) d.vno = vnoNext(d.date);   /* our own voucher number (the bill no. box is the supplier's), printed on the voucher */
       var pr = andPrint;
-      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(function (saved) { done(); if (pr) printVoucher(saved || d); });
+      return Promise.all(jobs).then(function () { return NSStore.put('doc', d); }).then(kept).then(function (saved) { if (pr) NSApp._noAsk = Date.now(); done(); if (pr) printVoucher(saved || d); });
     }
     if (k === 'csale') {   /* a sale on credit (udhaar) is saved as an unpaid cash memo, so cash-memo. can print it */
       var amt2 = r2(num($('#f-amt', form).value)), date2 = $('#f-date', form).value, ph = $('#f-phone', form).value.trim();
@@ -1577,7 +1581,7 @@
       if (fr === 'xfer' && b1 === b2) { NS.toast(T('banksame'), 'bad'); return; }
       d = Object.assign(rec || { type: 'contra', app: 1, no: nextNo('contra', 'CV', $('#f-date', form).value) }, { date: $('#f-date', form).value, seller: sellerCopy(), from: fr === 'xfer' ? b1 : fr, to: fr === 'xfer' ? b2 : fr === 'cash' ? 'bank' : 'cash', amount: r2(num($('#f-amt', form).value)), ref: $('#f-ref', form).value.trim(), notes: $('#f-note', form).value.trim() });
       d.total = d.amount; setBacct(d, fr === 'xfer' ? '' : bankVal(form, 'f-bank')); d.narr = d.notes;   /* A-26 */
-      return NSStore.put('doc', d).then(done);
+      return NSStore.put('doc', d).then(kept).then(done);
     }
     if (k === 'ob') {
       d = Object.assign(rec || { type: 'ob', app: 1 }, { date: $('#f-date', form).value, seller: sellerCopy(), buyer: { name: /^(cash|bank)$/.test($('#f-side', form).value) ? '' : party }, side: $('#f-side', form).value, amount: r2(num($('#f-amt', form).value)) });
@@ -1587,6 +1591,9 @@
       return savePartyRole(party, d.side === 'pay' ? 'supplier' : 'customer').then(function () { return NSStore.put('doc', d); }).then(done);
     }
   }
+  /* remembers what was saved, so done() can show it again and offer Print. Only sale bills did this: receipts, payments, purchases, expenses
+     and contra entries closed after Save (found on 1 Dec 2026; owner 22 and 23 Nov asked for every voucher) */
+  function kept(saved) { if (F && saved) { F.savedRec = saved; F.savedNo = saved.no || saved.vno || ''; } return saved; }
   function done() {
     var again = F && F.quick && !F.rec ? F.kind : '', no = F && F.savedNo;
     var rm = F && F.renumMsg, kd = F && F.kind, sr = F && F.savedRec; PRE = null; dlg.close(); NS.toast(rm || (again ? T('qe_saved', { no: no || '' }) : T('saved')), rm ? 'warn' : ''); NS.checkReminder && NS.checkReminder(); show();
