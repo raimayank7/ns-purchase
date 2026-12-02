@@ -46,6 +46,46 @@
   var CUST = /^(SUNDRY DEBITORS|SUNDRY DEBTORS|SUNDRY RECEIVEABLES|SUNDRY RECEIVABLES|ADVANCES FROM CUSTOMERS)$/, SUPP = /^(SUNDRY CREDITORS|SUNDRY PAYABLES|ADVANCES TO SUPPLIERS)$/;
 
   function tablesOf(J) { return (J && J.tables) || J || {}; }
+  function day(v) { var m = t(v).match(/^(\d{4}-\d{2}-\d{2})/); return m && m[1] > '1901' ? m[1] : ''; }
+  function vehNo(v) { return t(v).toUpperCase().replace(/[\s.\-]/g, ''); }
+  /* the transporters' list (TRANSMAS, from ZEEFA Purchase Import 2.1.0) by name: GSTIN or transporter id, phone, address */
+  function transporters(T) {
+    var by = {}; (T.TRANSMAS || []).forEach(function (r) { var nm = title(r.TRANSNAME); if (!nm || by[key(nm)]) return;
+      by[key(nm)] = { name: nm, tid: t(r.GSTIN).toUpperCase().replace(/\s/g, ''), phone: t(r.PHONE), addr: [r.ADDRESS, r.ADDRESS1, r.CITY, r.PINCODE].map(t).filter(Boolean).join(', ') }; });
+    return by;
+  }
+  /* a bill's dispatch details as ZEEFA keeps them on the bill (GSTMAIN): mode, vehicle, transporter, LR, e-way bill, packages,
+     weight, marks, delivery place, buyer's order. Only what is filled; d.tr is the short copy the stock and e-way screens read. */
+  function dispOf(h, TR) {
+    var tn = title(h.TRANSPORT), x = TR[key(tn)], mode = t(h.TRANSMODE).toLowerCase(), wt = num(h.WEIGHT), pk = t(h.PACKS);
+    var dp = { mode: { road: 'Road', rail: 'Rail', air: 'Air', ship: 'Ship' }[mode] || '', veh: vehNo(h.VEHNO), tname: tn, tid: x && x.tid || '', lr: t(h.GRNO), lrdate: day(h.GRDATE),
+      ewb: t(h.EREFNO).replace(/\s/g, ''), ewbdate: day(h.EREFDATE), pkgs: pk && pk !== '0' ? pk : '', wt: wt > 0 ? String(wt) : '', mark: t(h.PMARK), dest: title(h.DELAT), po: t(h.ORDNO), podate: day(h.ORDDATE) };
+    if (!/^\d{12}$/.test(dp.ewb)) dp.ewb = dp.ewbdate = '';   /* EREFNO is ZEEFA's e-way bill no. only when it is the 12-digit number */
+    Object.keys(dp).forEach(function (k) { if (!dp[k]) delete dp[k]; });
+    if (!dp.veh && !dp.tname && !dp.lr && !dp.ewb && !dp.dest) return null;   /* a mode or a weight alone says nothing */
+    return dp;
+  }
+  /* the business itself (ZEEFA Purchase Import 2.1.0 writes J.company from ZEEINFO's COMPANY and the bill book's lines; the GSTIN
+     can also come from the e-invoice QR of the year's own bills, J.ownGstin). Nothing here is a secret: no passwords are exported. */
+  function company(J) {
+    var c = (J && J.company) || {}, g = t(c.gstin || J && J.ownGstin).toUpperCase().replace(/\s/g, ''), o = {};
+    if (/^\d{2}[A-Z0-9]{13}$/.test(g)) { o.gstin = g; o.state = g.slice(0, 2); }
+    var st = t(c.statecode); if (/^\d{1,2}$/.test(st)) o.state = ('0' + st).slice(-2);
+    [['name', 'name'], ['addr', 'addr'], ['city', 'city'], ['pin', 'pin'], ['phone', 'phone'], ['email', 'email'], ['pan', 'pan'], ['bankName', 'bank'], ['bankAcc', 'bankAcc'], ['bankIfsc', 'ifsc'], ['bankBranch', 'branch'], ['upi', 'upi'], ['terms', 'terms']].forEach(function (f) { var v = t(c[f[1]]); if (v) o[f[0]] = f[0] === 'name' || f[0] === 'city' ? title(v) : v; });
+    if (o.pin && !/^\d{6}$/.test(o.pin)) delete o.pin;
+    /* the bank lines printed on ZEEFA's sales bills: the IFSC, the account number and the bank's name are picked out of them */
+    var BL = Array.isArray(c.bankLines) ? c.bankLines.map(t).filter(Boolean) : [];
+    if (BL.length) {
+      var all = BL.join(' '), mi = all.toUpperCase().match(/\b([A-Z]{4}0[A-Z0-9]{6})\b/), ma = all.match(/(?:A\/?C|ACCOUNT|AC)\s*(?:NO\.?|NUMBER)?\s*[:.\-]?\s*(\d{9,18})\b/i) || all.match(/\b(\d{9,18})\b/);
+      if (mi && !o.bankIfsc) o.bankIfsc = mi[1];
+      if (ma && !o.bankAcc) o.bankAcc = ma[1];
+      var bn = BL.filter(function (l) { return /bank/i.test(l); })[0] || BL[0];
+      if (!o.bankName && bn) o.bankName = title(bn.replace(/^(bank(er)?s?|bank details|bank name)\s*[:.\-]\s*/i, '').replace(/(?:A\/?C|ACCOUNT)\b.*$/i, '').replace(/\bIFSC\b.*$/i, '').trim()).slice(0, 60);
+    }
+    if (o.bankIfsc) { o.bankIfsc = o.bankIfsc.toUpperCase(); if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(o.bankIfsc)) delete o.bankIfsc; }
+    if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) delete o.email;
+    return o;
+  }
   function amt(l) { return r2(num(l.DAMOUNT) - num(l.CAMOUNT)); }
   function ob(a) { return r2(num(a.OBAL) * (+a.OBALTYPE === 1 ? -1 : 1)); }
   function group(rows, f) { var o = {}; (rows || []).forEach(function (r) { var k = f(r); (o[k] = o[k] || []).push(r); }); return o; }
@@ -111,20 +151,24 @@
     l.dr = r2(dr); l.cr = r2(cr); if (narr) l.narr = narr;
     return l;
   }
-  function stateOf(a) { var s = t(a.STATECODE), g = t(a.GSTIN).toUpperCase(); if (/^\d$/.test(s)) s = '0' + s; return /^\d\d$/.test(s) ? s : /^\d\d/.test(g) ? g.slice(0, 2) : ''; }
+  var STNAMES = {};   /* ZEEFA's state names (STATES) -> code, for parties with a state name but no code or GSTIN */
+  function stateOf(a) { var s = t(a.STATECODE), g = t(a.GSTIN).toUpperCase(); if (/^\d$/.test(s)) s = '0' + s; return /^\d\d$/.test(s) ? s : /^\d\d/.test(g) ? g.slice(0, 2) : STNAMES[key(a.ASTATE)] || ''; }
 
   /* ---------- the plan ---------- */
   function plan(J, opts) {
     opts = opts || {};
     var T = tablesOf(J), co = opts.co || (J && J.file) || 'zeefa', seller = opts.seller || { name: opts.bizName || co }, have = opts.have || {}, tot = opts.totals, warn = [];
     var M = accountsMap(J, opts.known), acc = {}; (T.ACCOUNTS || []).forEach(function (a) { acc[+a.PCODE] = a; });
+    (T.STATES || []).forEach(function (s) { var c = t(s.STATECODE); if (/^\d{1,2}$/.test(c)) STNAMES[key(s.STATENAME)] = ('0' + c).slice(-2); });
+    var TR = transporters(T);
     function acct(code) {
       code = +code || 0; if (M[code]) return M[code];
       var m = { k: 'oca:zeefa account ' + code, name: 'ZEEFA account ' + code, code: code }; M[code] = m;
       warn.push({ w: 'nocode', code: code }); return m;
     }
     var src = function (id) { return { sw: 'zeefa', co: co, id: id }; };
-    var out = { parties: [], items: [], groups: [], banks: [], docs: [], warn: warn, counts: {}, skipped: 0, map: M };
+    var out = { parties: [], items: [], groups: [], banks: [], docs: [], warn: warn, counts: {}, skipped: 0, map: M, company: company(J), transport: { tr: Object.keys(TR).map(function (k) { return TR[k]; }), veh: [] } };
+    var VEH = {};
     function add(d) { if (have[d.src.id]) { out.skipped++; return; } d.seller = seller; d.app = 1; out.docs.push(d); out.counts[d.type] = (out.counts[d.type] || 0) + 1; }
 
     /* masters */
@@ -136,7 +180,7 @@
         if (m.grp) { gid = 'gzf-' + key(m.grp).replace(/[^a-z0-9]+/g, '-'); if (!grpSeen[gid]) { grpSeen[gid] = 1; out.groups.push({ id: gid, name: title(m.grp), under: m.side === 'pay' ? 'creditors' : 'debtors', src: src('grp/' + gid) }); } }
         out.parties.push({ name: m.party, role: m.role, group: gid || (m.side === 'pay' ? 'creditors' : 'debtors'), addr: [a.ADDRESS, a.ADDRESS1].map(t).filter(Boolean).join(', '),
           city: title(a.CITY), pin: t(a.PINCODE), state: stateOf(a), gstin: t(a.GSTIN).toUpperCase(), pan: t(a.PANNO).toUpperCase(),
-          phone: t(a.MPHONE) || t(a.PHONE), email: t(a.EMAIL), cdays: num(a.CDAYS) || '', climit: num(a.CRLAMOUNT) || '', src: src('acc/' + key(m.party)) });
+          phone: t(a.MPHONE) || t(a.PHONE), email: t(a.EMAIL), cdays: num(a.CDAYS) || '', climit: num(a.CRLAMOUNT) || '', km: num(a.DISTANCE) > 0 ? num(a.DISTANCE) : '', src: src('acc/' + key(m.party)) });
       }
       if (m.bank) out.banks.push({ k: m.k, name: m.bank, acc: t(a.BANKAC), ifsc: t(a.IFSC).toUpperCase(), src: src('acc/' + key(m.bank)) });
     });
@@ -146,6 +190,7 @@
       var gst = num(it.IGSTPER) || r2(num(it.SGSTPER) + num(it.CGSTPER));
       var x = { desc: nm, code: t(it.ICODE), hsn: t(it.HSNCODE), unit: t(it.UNIT), rate: num(it.RATE) || '', prate: num(it.PRATE) || '', mrp: num(it.MRP) || '', gst: gst, kind: /^99/.test(t(it.HSNCODE)) ? 'service' : 'goods', src: src('item/' + key(nm)) };
       if (+it.DEACTIVE) x.off = true;
+      if (num(it.MINSTOCK) > 0) x.min = num(it.MINSTOCK);   /* the low-stock level */
       items[+it.ID] = x; out.items.push(x);
     });
 
@@ -189,7 +234,14 @@
           var tx = rc ? 0 : lt || (inter ? r2(base * g / 100) : r2(r2(base * g / 200) * 2)), ex = acct(l.ACCODE), r;
           if (/^fa:/.test(ex.k)) r = { type: 'fa', kind: 'buy', date: date, no: no, name: ex.name, amount: base, gstAmt: tx, gst: g && !rc ? String(g) : '', itc: !!tx, inter: inter, mode: 'credit', buyer: party, notes: notes, total: r2(base + tx), src: src(id + '#' + j) };
           else r = { type: 'exp', date: date, no: no, cat: /^exp:/.test(ex.k) ? ex.name : title(l.ITEM) || 'Expenses', amount: r2(base + tx), gst: g && !rc ? String(g) : '', itc: !!tx, inter: inter, mode: 'credit', buyer: party, notes: notes, total: r2(base + tx), src: src(id + '#' + j) };
-          if (rc) r.rcm = true;
+          if (rc) {
+            r.rcm = true;
+            /* the tax payable under reverse charge, as ZEEFA worked it out on the line (else from the rate): GSTR-3B 3.1(d) and 4(A)(3).
+               The books get it from ZEEFA's own postings (the posting fix), so it is not posted twice. */
+            var ri = num(l.IGSTAMOUNT), rcg = num(l.CGSTAMOUNT), rsg = num(l.SGSTAMOUNT);
+            if (!(ri + rcg + rsg) && g) { if (inter) ri = r2(base * g / 100); else { rcg = r2(base * g / 200); rsg = rcg; } }
+            r.rcmTx = { base: base, rate: g, igst: r2(ri), cgst: r2(rcg), sgst: r2(rsg) };
+          }
           add(r); recs.push(r);
         });
         if (!recs.length) { delete postedAsDoc[vk]; return; }
@@ -214,7 +266,6 @@
       if (as === 'sale') {
         d = Object.assign(base, { type: 'invoice', kind: gstOn ? 'tax' : 'supply', buyer: party, due: h.DUEDATE || '', pos: party.state, rc: false, withGst: gstOn, status: 'unpaid', comp: true, copies: 1, paper: 'a4', design: 'classic' });
         if (t(h.IRNNO)) d.irn = { irn: t(h.IRNNO), ack: t(h.ACKNO), ackDt: t(h.ACKDATE) };
-        if (t(h.VEHNO) || t(h.TRANSPORT)) d.disp = { veh: t(h.VEHNO), through: t(h.TRANSPORT), lr: t(h.GRNO) };
       } else if (as === 'buy') {
         d = Object.assign(base, { type: 'pbill', kind: 'bill', buyer: party, noGst: !gstOn, bdate: h.RDATE || '' });
       } else {
@@ -231,6 +282,8 @@
       d.total = want || (tot ? tot(Object.assign({}, d, { total: null })).total : 0);
       if (party.posFix) { if (d.type === 'invoice' || d.type === 'note' && d.side === 'sale') d.pos = party.posFix; else d.buyer = Object.assign({}, d.buyer, { state: party.posFix }); }
       delete d.buyer.posFix;
+      var dp = dispOf(h, TR);
+      if (dp) { d.disp = dp; d.tr = { veh: dp.veh || '', tname: dp.tname || '', lr: dp.lr || '' }; if (dp.veh && !VEH[dp.veh]) { VEH[dp.veh] = 1; out.transport.veh.push({ no: dp.veh, tname: dp.tname || '' }); } }
       add(d);
       if (opts.postings && !have[d.src.id]) fixBill([d], id, vk, label);
     });
@@ -363,6 +416,6 @@
     if (!y && m) y = '20' + m[2] + '-' + m[3];
     return { co: t(J.co) || (m ? m[1].toUpperCase() : f || 'ZEEFA'), year: y, file: f || t(J.co) + y, id: f || t(J.co) + y };
   }
-  var API = { plan: plan, carry: carry, check: check, ownState: ownState, info: info, known: known, accountsMap: accountsMap, BOOKS: BOOKS };
+  var API = { plan: plan, carry: carry, check: check, ownState: ownState, info: info, known: known, accountsMap: accountsMap, BOOKS: BOOKS, company: company, dispOf: dispOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.NSZeefa = API;
 })(typeof window !== 'undefined' ? window : this);

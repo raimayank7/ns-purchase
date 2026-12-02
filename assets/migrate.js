@@ -105,7 +105,13 @@
     })).then(function (found) {
       var by = {};
       found.filter(Boolean).forEach(function (y) { var L = by[y.co] = by[y.co] || []; if (!L.some(function (x) { return x.id === y.id; })) L.push(y); });
-      Object.keys(by).forEach(function (co) { addCo(co, by[co]); });
+      Object.keys(by).forEach(function (co) {
+        addCo(co, by[co]);
+        /* ZEEFA Purchase Import 2.1.0 sends the business's own details: they fill a new business here (and can be changed) */
+        var ys = by[co].slice().sort(function (a, b) { return a.year < b.year ? -1 : 1; }), cp = Z.company ? Z.company(ST.zf[ys[ys.length - 1].id]) : {}, pk = ST.pick[co];
+        pk.company = cp;
+        if (pk.into === 'new') { if (cp.name) pk.name = cp.name; if (cp.state) pk.state = cp.state; if (cp.gstin) pk.gstin = cp.gstin; }
+      });
       ST.msg = bad.length ? bad.join(', ') + (bad.length > 1 ? ' are not files' : ' is not a file') + ' made by the ZEEFA Purchase Import tool for NSBiz.' : '';
       A.show();
     }).catch(function (e) { ST.msg = 'Could not read the file: ' + (e && e.message || e); A.show(); });
@@ -293,7 +299,10 @@
   function bizFor(co) {
     var p = ST.pick[co];
     if (p.into !== 'new') { var b = A.data().biz.filter(function (x) { return x.id === p.into; })[0]; if (b) return b; }
-    return { name: String(p.name || co).trim(), state: p.state || '' };
+    var g = String(p.gstin || '').toUpperCase().replace(/\s/g, ''), o = { name: String(p.name || co).trim(), state: p.state || '' };
+    if (g && NS.gstinCheck(g).ok) { o.gstin = g; if (!o.state) o.state = g.slice(0, 2); }   /* other software's files hold no GSTIN of the business: the return screens need it */
+    var cp = p.company || {}; ['addr', 'city', 'pin', 'phone', 'email', 'pan', 'bankName', 'bankAcc', 'bankIfsc', 'bankBranch', 'upi'].forEach(function (f) { if (cp[f]) o[f] = cp[f]; });
+    return o;
   }
   function haveIds(bizName) { var sw = swOf().id, o = {}; A.data().doc.forEach(function (d) { if (d.src && d.src.sw === sw && key(d.seller && d.seller.name) === key(bizName)) o[d.src.id] = 1; }); return o; }
   function readCheck() {
@@ -382,6 +391,9 @@
         /* the business: an existing one, or a new one */
         var isNew = !R.biz.id;
         return (isNew ? put('biz', Object.assign({}, R.seller, { src: { sw: sw.id, co: R.co, batch: batch } })) : Promise.resolve(R.biz)).then(function (biz) {
+          var cp = (ST.pick[R.co] || {}).company || {}, fill = {};
+          if (!isNew) ['gstin', 'state', 'addr', 'city', 'pin', 'phone', 'email', 'pan', 'bankName', 'bankAcc', 'bankIfsc', 'bankBranch', 'upi'].forEach(function (f) { if (cp[f] && !String(biz[f] || '').trim()) fill[f] = cp[f]; });
+          if (Object.keys(fill).length) { biz = Object.assign({}, biz, fill); NSStore.put('biz', biz); }   /* only empty fields of an existing business are filled */
           var seller = sellerCopy(biz), bizId = biz.id, rec = { batch: batch, sw: sw.id, co: R.co, biz: bizId, bizName: biz.name, newBiz: isNew, at: Date.now(), years: R.years.map(function (y) { return y.y.year; }), counts: {} };
           var data = A.data(), haveP = {}, haveI = {};
           data.party.forEach(function (p) { if (!p.biz || p.biz === bizId) haveP[key(p.name)] = 1; });
@@ -401,7 +413,17 @@
             groups.forEach(function (g) { if (!G.party.some(function (x) { return x.id === g.id; })) G.party.push({ id: g.id, name: g.name, under: g.under, src: { sw: sw.id, batch: batch } }); });
             var bl = BK[bizId] = Array.isArray(BK[bizId]) ? BK[bizId] : [];
             banks.forEach(function (b) { if (!bl.some(function (x) { return key(x.name) === key(b.name); })) bl.push({ name: b.name, acc: b.acc || '', ifsc: b.ifsc || '', branch: '', imp: batch }); });   /* imp: taken out with the import */
-            return Promise.all([NSStore.meta('groups', G), NSStore.meta('banks', BK)]);
+            var jobs = [NSStore.meta('groups', G), NSStore.meta('banks', BK)];
+            /* transporters (with their GSTIN or id) and the vehicles on the bills: into Masters › Transporters and Vehicles; imp = taken out with the import */
+            var TRs = [], VHs = [];
+            R.years.forEach(function (Y) { var tp = Y.P.transport || {}; (tp.tr || []).forEach(function (x) { TRs.push(x); }); (tp.veh || []).forEach(function (x) { VHs.push(x); }); });
+            if ((TRs.length || VHs.length) && NS.dispatchSave) jobs.push(NS.dispatchSave(function (D) {
+              TRs.forEach(function (x, i) { if (D.tr.some(function (y) { return key(y.name) === key(x.name); })) return; D.tr.push({ id: 't' + Date.now().toString(36) + i, name: x.name, tid: x.tid || '', phone: x.phone || '', addr: x.addr || '', imp: batch }); });
+              VHs.forEach(function (x) { if (D.veh.some(function (y) { return NS.vehNo(y.no) === NS.vehNo(x.no); })) return; D.veh.push({ no: x.no, tname: x.tname || '', imp: batch }); });
+            }));
+            /* the terms ZEEFA prints on sales bills become this business's invoice terms, when it has none yet */
+            if (cp.terms && NS.cfgFor && NS.cfgSave) jobs.push(NSStore.meta('settings').then(function (S) { S = S || {}; var v = NS.cfgFor(S, bizId); v.invoice = v.invoice || {}; if (String(v.invoice.terms || '').trim()) return; v.invoice.terms = cp.terms; return NSStore.meta('settings', NS.cfgSave(S, bizId, v)); }));
+            return Promise.all(jobs);
           }).then(function () {
             /* saved 25 at a time with a breath between, so 10,000 records never lock the window */
             var i = 0;
@@ -458,6 +480,7 @@
             var BK = mm[0] && typeof mm[0] === 'object' ? mm[0] : null, Gr = mm[1] && typeof mm[1] === 'object' ? mm[1] : null, jobs2 = [];
             if (BK) { var ch = false; Object.keys(BK).forEach(function (k) { if (!Array.isArray(BK[k])) return; var n = BK[k].filter(function (x) { return x.imp !== batch; }); if (n.length !== BK[k].length) { BK[k] = n; ch = true; } if (r.newBiz && k === r.biz) { delete BK[k]; ch = true; } }); if (ch) jobs2.push(NSStore.meta('banks', BK)); }
             if (Gr && Array.isArray(Gr.party)) { var n2 = Gr.party.filter(function (g) { return !(g.src && g.src.batch === batch); }); if (n2.length !== Gr.party.length) { Gr.party = n2; jobs2.push(NSStore.meta('groups', Gr)); } }
+            if (NS.dispatchSave) jobs2.push(NS.dispatchSave(function (D) { D.tr = D.tr.filter(function (x) { return x.imp !== batch; }); D.veh = D.veh.filter(function (x) { return x.imp !== batch; }); }));
             return Promise.all(jobs2);
           });
         }).then(function () {
@@ -509,14 +532,15 @@
         '<h3>2. Its data folder</h3><p class="soft">Choose the Evershine folder (usually <b>EVERSHIN</b> on drive C: or D:), or one company-year folder such as AIW2223. Your browser asks you to confirm; only the files Evershine keeps its books in are read.</p>' +
         '<label class="btn primary" for="mg-dir">Choose the Evershine folder</label><input type="file" id="mg-dir" class="sr" webkitdirectory directory multiple></div>');
     if (ST.cos.length) {
-      h += '<div class="card"><h3>3. Companies found</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th class="l">Company</th><th class="l">Years</th><th class="l">Bring into</th><th class="l">State</th></tr></thead><tbody>' +
+      h += '<div class="card"><h3>3. Companies found</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th class="l">Company</th><th class="l">Years</th><th class="l">Bring into</th><th class="l">State</th><th class="l">GSTIN (for the GST returns)</th></tr></thead><tbody>' +
         ST.cos.map(function (c) {
           var p = ST.pick[c.co];
           return '<tr><td><input type="checkbox" data-mgon="' + c.co + '"' + (p.on ? ' checked' : '') + ' aria-label="Bring ' + esc(c.co) + '"></td><td class="l"><b>' + esc(c.co) + '</b></td><td class="l">' +
             c.years.map(function (y) { return '<label class="mg-yr"><input type="checkbox" data-mgyr="' + c.co + '|' + y.id + '"' + (p.years.indexOf(y.id) >= 0 ? ' checked' : '') + '> ' + esc(y.year) + '</label>'; }).join(' ') + '</td>' +
             '<td class="l"><select data-mginto="' + c.co + '"><option value="new"' + (p.into === 'new' ? ' selected' : '') + '>A new business</option>' + A.data().biz.map(function (b) { return '<option value="' + esc(b.id) + '"' + (p.into === b.id ? ' selected' : '') + '>' + esc(b.name) + '</option>'; }).join('') + '</select>' +
             (p.into === 'new' ? ' <input type="text" data-mgname="' + c.co + '" value="' + esc(p.name) + '" aria-label="Name of the new business">' : '') + '</td>' +
-            '<td class="l">' + (p.into === 'new' ? '<select data-mgstate="' + c.co + '">' + stateOpts(p.state) + '</select>' : '') + '</td></tr>';
+            '<td class="l">' + (p.into === 'new' ? '<select data-mgstate="' + c.co + '">' + stateOpts(p.state) + '</select>' : '') + '</td>' +
+            '<td class="l">' + (p.into === 'new' ? '<input type="text" data-mggstin="' + c.co + '" value="' + esc(p.gstin || '') + '" maxlength="15" autocomplete="off" spellcheck="false" placeholder="03ABCDE1234F1Z5" aria-label="GSTIN of the new business" style="text-transform:uppercase;width:12em">' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' + sheetsHtml() + '<p class="soft">' + (ST.sw === 'xl' || ST.sw === 'db' ? 'Everything comes into the business chosen here: a new one, or one you already have (parties and items it already has are kept, not repeated).' : ST.sw === 'tally' ?  'The ledgers\' opening balances come across on the first day; vouchers keep their own dates.' : 'Years of one company come into one business, oldest first: the first year\'s opening balances come across, later years carry forward in NSBiz.') + '</p>' +
         '<div class="btns"><button type="button" class="btn primary" data-mgread' + (ST.busy ? ' disabled' : '') + '>Read and check</button></div></div>';
     }
@@ -596,7 +620,8 @@
       if ((v = s.getAttribute('data-mginto'))) { ST.pick[v].into = s.value; ST.prev = null; A.show(); return; }
       if ((v = s.getAttribute('data-mgstate'))) { ST.pick[v].state = s.value; ST.prev = null; return; }
     });
-    pane.addEventListener('input', function (e) { var v = e.target.getAttribute('data-mgname'); if (v) { ST.pick[v].name = e.target.value; ST.prev = null; } });
+    pane.addEventListener('input', function (e) { var v = e.target.getAttribute('data-mgname'); if (v) { ST.pick[v].name = e.target.value; ST.prev = null; }
+      if ((v = e.target.getAttribute('data-mggstin'))) { ST.pick[v].gstin = e.target.value; ST.prev = null; var g = e.target.value.toUpperCase().replace(/\s/g, ''); e.target.setCustomValidity(!g || g.length < 15 || NS.gstinCheck(g).ok ? '' : NS.gstinCheck(g).msg || 'Check this GSTIN'); if (g.length === 15) e.target.reportValidity(); } });
     pane.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-mgread')) readCheck();
