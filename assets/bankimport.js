@@ -10,7 +10,7 @@
    like any other, so nothing new is stored but a `bsk` on each record, which also protects against posting the same statement twice. */
 (function (G) {
   'use strict';
-  function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  function r2(n) { return Math.round((+n + Number.EPSILON) * 100) / 100; }
   function key(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
   function days(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
 

@@ -16,7 +16,7 @@
 (function (G) {
   'use strict';
   function num(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
-  function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  function r2(n) { return Math.round((+n + Number.EPSILON) * 100) / 100; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function utc(iso) { return Date.parse(iso + 'T00:00:00Z'); }
 

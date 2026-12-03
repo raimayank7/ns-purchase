@@ -188,7 +188,7 @@ html.app-frame-on .sample-note,html.app-frame-on .sponsor-slot{display:none!impo
    the Back row stays in sight; phones: the maker's own bottom bar is the only bar (the App's tab bar steps aside, Back returns),
    no footer under the frame, so the page itself does not scroll and the document is the one scroll area */
 html.app-frame-on .tell{display:none!important}
-html.app-frame-on .fr-hd{position:sticky;top:var(--hd-h,0px);z-index:6;background:var(--bg);margin-bottom:0;padding-block:6px}
+html.app-frame-on .fr-hd{position:sticky;top:var(--hd-h,0px);z-index:6;background:var(--bg);margin-bottom:0;padding-block:6px;box-shadow:0 6px 8px -8px rgba(15,27,42,.35)}
 @media (max-width:860px){
   html.app-frame-on .tabbar,html.app-frame-on .ft{display:none!important}
   html.app-frame-on body{padding-bottom:0!important}

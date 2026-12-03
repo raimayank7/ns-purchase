@@ -12,7 +12,7 @@
   var STOP = /^(m\/s|ms|messrs|traders|trader|enterprises|enterprise|pvt|ltd|private|limited|co|and|&|the|store|stores|agency|agencies|industries|industry|company|corporation|sons|brothers|bros)$/i;
   var SKIP_LINE = /(gstin|gst\s*no|invoice|bill\s*no|date|dated|state|phone|ph\b|mob|email|e-mail|website|www\.|bank|a\/c|ifsc|terms|subject|jurisdiction|signature|signatory|declaration|thank|received|e\.?\s*&?\s*o\.?\s*e|authori[sz]ed|total|sub\s*total|taxable|cgst|sgst|utgst|igst|round|grand|payable|amount\s*in\s*words|rupees|only\b|pan\b|hsn|description|particulars|s\.?\s*no|sr\.?\s*no|qty|quantity|rate|amount|कुल|बिल|दिनांक|तारीख)/i;
 
-  function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  function r2(n) { return Math.round((+n + Number.EPSILON) * 100) / 100; }
   function ascii(s) { return String(s == null ? '' : s).replace(/[०-९]/g, function (c) { return String(c.charCodeAt(0) - 0x0966); }).replace(/[٠-٩]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); }); }
   function norm(s) { return ascii(s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/₹|\bRs\.?\b|\bINR\b/gi, ' ').replace(/[|¦]/g, ' ').replace(/\r/g, ''); }
   function lines(text) { return norm(text).split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean); }

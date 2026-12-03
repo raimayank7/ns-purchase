@@ -130,7 +130,15 @@
   T.quarterOf = function (date) { var m = +date.slice(5, 7); return m >= 4 && m <= 6 ? 1 : m >= 7 && m <= 9 ? 2 : m >= 10 ? 3 : 4; };
   T.quarter = function (fyStart, q) { var y = +fyStart; var r = [[y + '-04-01', y + '-06-30'], [y + '-07-01', y + '-09-30'], [y + '-10-01', y + '-12-31'], [(y + 1) + '-01-01', (y + 1) + '-03-31']][q - 1]; return { from: r[0], to: r[1], due: [y + '-07-31', y + '-10-31', (y + 1) + '-01-31', (y + 1) + '-05-31'][q - 1] }; };
   /* deposit due date of tax deducted on 'date': the 7th of the next month; deducted in March: 30 April */
-  T.depositDue = function (date) { var y = +date.slice(0, 4), m = +date.slice(5, 7); if (m === 3) return y + '-04-30'; var ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; return ny + '-' + String(nm).padStart(2, '0') + '-07'; };
+  /* audit 3 Dec: rent paid by an individual or HUF not under audit (393(1) Sl. 2(i), old 194-IB) and contract or fees paid by one
+     (Sl. 6(ii), old 194M) go with the challan-cum-statement Form No. 141: due within 30 days from the end of the month of
+     deduction (rule 219(5); as rule 30(2A) of the 1962 Rules), not the 7th */
+  T.form141 = function (sec) { return sec === 'ib' || sec === 'm'; };
+  T.depositDue = function (date, sec) {
+    var y = +date.slice(0, 4), m = +date.slice(5, 7);
+    if (T.form141(sec)) { var e = new Date(Date.UTC(y, m, 0)); e.setUTCDate(e.getUTCDate() + 30); return e.toISOString().slice(0, 10); }
+    if (m === 3) return y + '-04-30'; var ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; return ny + '-' + String(nm).padStart(2, '0') + '-07';
+  };
   /* months or part of a month between two dates, counted the way TRACES counts (calendar months touched, the first included) */
   T.monthsPart = function (from, to) { if (!from || !to || to <= from) return 0; var a = from.split('-').map(Number), b = to.split('-').map(Number); return (b[0] - a[0]) * 12 + (b[1] - a[1]) + 1; };
   /* challans: taxpay records of kind 'tds' with ch { bsr, serial, date, minor }, tax, alloc [deduction ids].
@@ -149,7 +157,7 @@
       if (c) { r.ch = c; c.used = r2(c.used + r.tds); }
     });
     rows.forEach(function (r) {
-      r.due = T.depositDue(r.date);
+      r.due = T.depositDue(r.date, r.sec);
       if (r.ch) { r.paid = r.ch.date; r.late = r.paid > r.due; r.intDeposit = r.late ? rup(r.tds * 0.015 * T.monthsPart(r.date, r.paid)) : 0; }
       else { r.paid = ''; r.late = false; r.intDeposit = 0; }
     });
