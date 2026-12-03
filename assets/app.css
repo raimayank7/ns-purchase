@@ -408,12 +408,12 @@ html.installed:has(#app:not([data-secs])) .hub{margin-top:14px}
   .lg-print .stsheet:has(.tbl-cards){min-width:0;padding:12px}.tbl-wrap:has(>.lg-print .tbl-cards){overflow:visible}   /* phone test 21 Nov: the ledger as cards, the full width of the phone */
   .tbl-cards td.noprint{grid-column:1/-1;flex-direction:row;justify-content:flex-end}.tbl-cards td.noprint::before{display:none}
   html.ready.has-hub #main>#app{animation-name:ns-fade}   /* a slide-up (transform) would hold the fixed button bar inside the screen */
-  html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>:is(.quick,a.btn.primary){position:fixed;inset-inline:0;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:34;display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0;padding:8px 12px;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 12px rgb(0 0 0 / .08)}
+  html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>:is(.quick,a.btn.primary){position:fixed;inset-inline:0;bottom:var(--tabbar-h,calc(66px + env(safe-area-inset-bottom,0px)));z-index:34;display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0;padding:8px 12px;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 12px rgb(0 0 0 / .08)}
   html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>a.btn.primary{inset-inline:12px;justify-content:center;border-radius:12px;padding:12px;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
   html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>.quick .btn{flex:none;min-height:44px}
   html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>.quick>.primary{order:-1}   /* phone test 21 Nov: the main button (Preview Party Ledger) first, not off-screen */
   html.has-hub:not(.app-frame-on) .hub-main>.pane-hd>.quick{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}   /* a soft edge: there is more to swipe */
-  html.has-hub:not(.app-frame-on):has(.hub-main>.pane-hd>:is(.quick,a.btn.primary)) body{padding-bottom:calc(128px + env(safe-area-inset-bottom,0px))}
+  html.has-hub:not(.app-frame-on):has(.hub-main>.pane-hd>:is(.quick,a.btn.primary)) body{padding-bottom:calc(var(--tabbar-h,calc(66px + env(safe-area-inset-bottom,0px))) + 62px)}
 }
 /* switch business: one tap (owner, 2026-11-11). Up to 4 businesses = a row of buttons; the same list opens from the title bar, the status bar and Alt S */
 .bz-tabs{display:inline-flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--surface);max-width:100%;overflow-x:auto;scrollbar-width:none;min-width:0}

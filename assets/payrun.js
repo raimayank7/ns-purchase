@@ -58,7 +58,7 @@
       if (had[m] || e.doj && e.doj.slice(0, 7) > m || e.left && e.left.slice(0, 7) < m) continue;
       var st = R.structFor(e, m), t = R.monthTaxable(e, m, heads()); if (!t) continue;
       o.tax += t; o.hra += num(st.hra); o.bda += num(st.basic) + num(st.da); o.est++; o.estAmt += t;
-      if (SR) o.pt += SR.pt(e.ptState || bizState(), t, +m.slice(5, 7), e) || 0;
+      if (SR) o.pt += SR.pt(e.ptState || bizState(), t, +m.slice(5, 7), e, m) || 0;
       if (!e.noPf) o.pf += Math.round(Math.min(num(st.basic) + num(st.da), P.PF.ceil) * P.PF.epf / 100);   /* PF on the wage ceiling, for the 80C estimate */
     }
     return o;
@@ -84,7 +84,7 @@
     var rec = (ST.att.months[ym] || {})[e.id], sd = P.slipDays(rec, ym, ST.att.cfg, e), cfg = runCfg(), cut = sd ? P.unpaidLeave(ST.att, e, ym, ST.cfg.leave || {}) : { days: 0, why: [] };
     if (sd && cut.days) sd = Object.assign({}, sd, { paid: Math.max(0, NS.r2(sd.paid - cut.days)) });   /* T-B16: leave beyond the balance, late marks */
     var o = { emp: e, ym: ym, heads: heads(), att: sd, cfg: cfg, P: P, user: user };
-    var first = R.row(o), st = e.ptState || bizState(), pt = SR ? SR.pt(st, first.gross, +ym.slice(5, 7), e) : null;
+    var first = R.row(o), st = e.ptState || bizState(), pt = SR ? SR.pt(st, first.gross, +ym.slice(5, 7), e, ym) : null;
     var av = advOf(e), own = slipOf(e, ym);
     if (own && !own.payDate) av.owed += B.salSplit(own).adv;   /* making this month's slip again: what it already recovered is owed again */
     var adv = user.adv != null && user.adv !== '' ? num(user.adv) : R.advEmi(av.owed, av.plans, ym);
@@ -425,7 +425,7 @@
   function ffWork(e, o) {
     var ym = o.date.slice(0, 7), dim = R.days(ym), lastD = +o.date.slice(8, 10), rec = (ST.att.months[ym] || {})[e.id], st = R.structFor(e, ym);
     var e2 = Object.assign({}, e, { left: o.date }), sd = P.slipDays(rec, ym, ST.att.cfg, e2), att = sd || { days: dim, paid: lastD - (e.doj && e.doj.slice(0, 7) === ym ? +e.doj.slice(8, 10) - 1 : 0), ot: 0 };
-    var cfg = runCfg(), first = R.row({ emp: e2, ym: ym, heads: heads(), att: att, cfg: cfg, P: P }), pt = SR ? SR.pt(e.ptState || bizState(), first.gross, +ym.slice(5, 7), e) : 0;
+    var cfg = runCfg(), first = R.row({ emp: e2, ym: ym, heads: heads(), att: att, cfg: cfg, P: P }), pt = SR ? SR.pt(e.ptState || bizState(), first.gross, +ym.slice(5, 7), e, ym) : 0;
     var row = R.row({ emp: e2, ym: ym, heads: heads(), att: att, cfg: cfg, P: P, pt: pt || 0 });
     var bd = num(st.basic) + num(st.da), gross = R.monthTaxable(e, ym, heads());
     var f = R.ff({ row: row, bd: bd, gross: gross, leaveDays: o.leave, grat: { amt: o.grat, eligible: o.grat > 0 }, bonus: o.bonus, noticeDays: o.nDays, noticeGiven: o.nGiven, noticeBy: o.nBy, noticeOn: o.nOn, advOwed: o.adv,

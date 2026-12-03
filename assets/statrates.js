@@ -6,11 +6,15 @@
 (function (root) {
   'use strict';
   var R = {};
-  /* state code -> [ checked, source, function (g monthly gross, mon month 1-12, e employee) ] */
+  /* salary month 'YYYY-MM' a rate is wanted for; without one, the current month */
+  function curYm() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  /* state code -> [ checked, source, function (g monthly gross, mon month 1-12, e employee, ym salary month 'YYYY-MM') ] */
   var PT = {
     '27': ['2026-11-04', 'Maharashtra State Tax on Professions Act, Schedule I entry 1 (men; women up to 25,000 a month pay none)', function (g, mon, e) { if (e && e.sex === 'f' && g <= 25000) return 0; return g <= 7500 ? 0 : g <= 10000 ? 175 : mon === 2 ? 300 : 200; }],
     '29': ['2026-11-04', 'Karnataka Tax on Professions Act, Schedule (Rs 300 in February from 1 Apr 2025)', function (g, mon) { return g >= 25000 ? (mon === 2 ? 300 : 200) : 0; }],
-    '19': ['2026-11-04', 'West Bengal State Tax on Professions Act, Schedule I', function (g) { return g <= 10000 ? 0 : g <= 15000 ? 110 : g <= 25000 ? 130 : g <= 40000 ? 150 : 200; }],
+    /* West Bengal: new Schedule by Notification 1607-F.T. of 16 Sep 2026 (Kolkata Gazette, read 3 Dec 2026), Part A Sl. 1 in force
+       from 1 Oct 2026: salaries up to 20,000 nil, 100 / 140 / 170, above 1 lakh 208. Earlier months keep the old Schedule. */
+    '19': ['2026-12-03', 'West Bengal State Tax on Professions Act, Schedule (Notification 1607-F.T. of 16 Sep 2026, from Oct 2026)', function (g, mon, e, ym) { return (ym || curYm()) >= '2026-10' ? g <= 20000 ? 0 : g <= 30000 ? 100 : g <= 50000 ? 140 : g <= 100000 ? 170 : 208 : g <= 10000 ? 0 : g <= 15000 ? 110 : g <= 25000 ? 130 : g <= 40000 ? 150 : 200; }],
     '24': ['2026-11-04', 'Gujarat State Tax on Professions Act, Schedule I', function (g) { return g >= 12000 ? 200 : 0; }],
     '36': ['2026-11-04', 'Telangana Tax on Professions Act, Schedule', function (g) { return g <= 15000 ? 0 : g <= 20000 ? 150 : 200; }],
     '37': ['2026-11-04', 'Andhra Pradesh Tax on Professions Act, Schedule', function (g) { return g <= 15000 ? 0 : g <= 20000 ? 150 : 200; }],
@@ -34,7 +38,7 @@
     '07': { ee: 0.75, er: 2.25, months: [6, 12], src: 'Delhi Labour Welfare Fund notification (2004): Rs 0.75 + Rs 2.25, half-yearly (15 Jul, 15 Jan).' },
     '24': { ee: 6, er: 12, months: [6, 12], src: 'Gujarat Labour Welfare Board notice (2016): Rs 6 + Rs 12, half-yearly.' }
   };
-  R.pt = function (st, g, mon, e) { st = String(st || ''); if (NONE[st]) return 0; var r = PT[st]; return r ? r[2](+g || 0, +mon || 0, e) : null; };
+  R.pt = function (st, g, mon, e, ym) { st = String(st || ''); if (NONE[st]) return 0; var r = PT[st]; return r ? r[2](+g || 0, +mon || 0, e, ym ? String(ym).slice(0, 7) : '') : null; };
   R.ptSource = function (st) { var r = PT[st]; return r ? r[1] + ' (checked ' + r[0] + ')' : NONE[st] ? 'No professional tax on salaries' : ''; };
   if (typeof module !== 'undefined' && module.exports) module.exports = R; else root.NSStatRates = R;
 })(typeof window !== 'undefined' ? window : this);

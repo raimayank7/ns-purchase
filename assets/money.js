@@ -188,6 +188,8 @@
       return { d: d, out: out, no: d.ref || '', cdate: c.date || d.date, bank: c.bank || '', st: c.st || 'ok', on: c.on || '', amt: A.amountOf(d) };
     });
   }
+  /* bank holiday in the business's state on a cheque date (bankhol.js, RBI list): one soft line, '' when banks are open */
+  function holNote(d) { var st = (A.biz() || {}).state; return window.NSHol && st ? NSHol.note(st, d) : ''; }
   A.addSection('chq', function () {
     var today = NS.today(), all = cheques(), wk = new Date(Date.parse(today + 'T00:00:00Z') + 7 * 864e5).toISOString().slice(0, 10);
     var pend = function (c) { return c.st !== 'ok' && c.st !== 'bounce'; };
@@ -203,13 +205,13 @@
         '<div class="tile"><span>' + esc(T('pdc')) + '</span><b>' + all.filter(F.pdc).length + '</b></div>' +
         '<div class="tile' + (all.some(F.bounce) ? ' warn' : '') + '"><span>' + esc(T('c_bounce')) + '</span><b>' + all.filter(F.bounce).length + '</b></div></div>' +
       (due.length ? '<div class="card"><h3>' + esc(T('due7')) + '</h3><ul class="rows">' + due.map(function (c) {
-        return '<li><span><b>' + esc(B.partyName(c.d)) + '</b> <span class="soft">' + esc(T(c.out ? 'cgive' : 'crecv')) + ' ' + esc(c.no) + ' · ' + A.ldate(c.cdate) + '</span></span><b class="amt">' + money(c.amt) + '</b></li>'; }).join('') + '</ul></div>' : '') +
+        return '<li><span><b>' + esc(B.partyName(c.d)) + '</b> <span class="soft">' + esc(T(c.out ? 'cgive' : 'crecv')) + ' ' + esc(c.no) + ' · ' + A.ldate(c.cdate) + '</span>' + (holNote(c.cdate) ? '<br><span class="soft" data-hol>' + esc(holNote(c.cdate)) + '</span>' : '') + '</span><b class="amt">' + money(c.amt) + '</b></li>'; }).join('') + '</ul></div>' : '') +
       '<div class="tools-row"><label class="sr" for="chq-q">' + esc(T('search')) + '</label><input id="chq-q" type="search" data-q value="' + esc(A.q()) + '" placeholder="' + esc(T('search')) + '">' +
       '<div class="seg" role="group">' + ['all', 'pdc', 'pend', 'ok', 'bounce'].map(function (f) { return '<button type="button" class="btn sm" data-cf="' + f + '" aria-pressed="' + (cf === f) + '">' + esc(T(f === 'all' ? 'all' : f === 'pdc' ? 'pdc' : f === 'pend' ? 'pend' : 'c_' + f)) + '</button>'; }).join('') + '</div></div>' +
       (list.length ? '<div class="tbl-wrap"><table class="tbl chq"><thead><tr><th>' + esc(T('cdate')) + '</th><th>' + esc(T('cno')) + '</th><th>' + esc(T('party')) + '</th><th class="n">' + esc(T('amount')) + '</th><th>' + esc(T('cst')) + '</th><th></th></tr></thead><tbody>' +
         list.map(function (c) {
           var d = c.d, nx = c.out ? ['ok', 'bounce'] : c.st === 'hand' ? ['dep', 'ok', 'bounce'] : ['ok', 'bounce'];
-          return '<tr><td>' + A.ldate(c.cdate) + (c.cdate > today && pend(c) ? ' <span class="pill">' + esc(T('pdc')) + '</span>' : '') + '</td><td class="mono">' + esc(c.no) + (c.bank ? '<br><span class="soft">' + esc(c.bank) + '</span>' : '') + '</td>' +
+          return '<tr><td>' + A.ldate(c.cdate) + (c.cdate > today && pend(c) ? ' <span class="pill">' + esc(T('pdc')) + '</span>' : '') + (pend(c) && c.cdate >= today && holNote(c.cdate) ? '<br><span class="soft" data-hol>' + esc(holNote(c.cdate)) + '</span>' : '') + '</td><td class="mono">' + esc(c.no) + (c.bank ? '<br><span class="soft">' + esc(c.bank) + '</span>' : '') + '</td>' +
             '<td>' + esc(B.partyName(d)) + '<br><span class="soft">' + esc(T(c.out ? 'cgive' : 'crecv')) + '</span></td><td class="n">' + (c.out ? '−' : '+') + money(c.amt, false) + '</td>' +
             '<td><span class="pill ' + (c.st === 'ok' ? 'ok' : c.st === 'bounce' ? 'bad' : 'warn') + '">' + esc(T('c_' + c.st)) + '</span>' + (c.on ? '<br><span class="soft">' + A.ldate(c.on) + '</span>' : '') + '</td>' +
             '<td class="acts">' + (c.st === 'ok' || c.st === 'bounce' ? '' : nx.map(function (s) { return '<button type="button" class="btn sm" data-cst="' + s + '" data-id="' + d.id + '">' + esc(T('mk_' + s)) + '</button>'; }).join('')) +
