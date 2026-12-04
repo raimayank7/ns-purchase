@@ -657,7 +657,7 @@ html.vch-on .vch-print,html.vch-on .vch-print *{visibility:visible!important}   
 }
 
 /* Masters (masters.js) */
-.ms-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:.2rem 0 1rem}.ms-tabs a[aria-current=page]{background:var(--accent,#0E746A);color:#fff;border-color:transparent}
+.ms-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:.2rem 0 1rem}.ms-tabs a[aria-current=page]{background:var(--accent,#0E746A);color:var(--accent-ink,#fff);border-color:transparent}
 .ms-gw{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
 .ms-card h3{margin:.1rem 0 .6rem}.ms-list{list-style:none;margin:0;padding:0}.ms-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid rgba(127,127,127,.18)}
 .ms-list li:last-child{border-bottom:0}.ms-list a{text-decoration:none;color:inherit;display:inline-flex;gap:8px;align-items:center;min-height:36px}.ms-list a:hover b{text-decoration:underline}
@@ -863,3 +863,6 @@ html .hub.picked.tree.no-tree{grid-template-columns:minmax(0,1fr)}.hub.no-tree>.
 @media (max-width:900px){.card.ms-edit{scroll-margin-top:64px}}
 @media (max-width:600px){.mt-sug{grid-template-columns:minmax(0,1fr)}.mt-tabs .btn,.mt-acts .btn,.mt-list .btn{min-height:44px}}
 /* end Messages screen */
+
+/* GSTIN and other codes in My data never split over two lines (phone check 3 Dec) */
+.hub :is(span,b,small).mono{white-space:nowrap}
