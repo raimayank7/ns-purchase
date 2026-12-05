@@ -335,7 +335,12 @@
           years.push({ y: y, P: P, C: C, CR: null, unbal: BZ.balanced(Bz, P).bad.length });
         });
       }, Promise.resolve()).then(function () { out.push({ co: c.co, biz: biz, seller: seller, years: years }); });
-      if (ST.sw === 'zf') { var known = {}; return pickYears.reduce(function (pr, y, yi) {
+      if (ST.sw === 'zf') { var known = {};
+        /* bank and cash vouchers brought in as journals by an earlier version (before 5 Dec 2026) become receipts, payments and
+           contras: made again from the file, and saved over the old journal (same id) when that journal still posts exactly the same */
+        var oldJ = {}; all.forEach(function (d) { if (d.type === 'jv' && d.src && d.src.sw === 'zeefa' && /^[BV]$/.test(d.zftype || '')) { oldJ[d.src.id] = d; delete have[d.src.id]; } });
+        function sig(d) { return B.postings(d).map(function (l) { return l.a + ':' + (+l.dr).toFixed(2) + ':' + (+l.cr).toFixed(2); }).sort().join('|'); }
+ return pickYears.reduce(function (pr, y, yi) {
         return pr.then(function () {
           var T = ST.zf[y.id];
           if (!seller.state) { seller.state = Z.ownState(T); ST.pick[c.co].state = ST.pick[c.co].state || seller.state; }
@@ -343,6 +348,13 @@
           if (later) opt.prior = B.accounts(all, seller.name);   /* a later year's start journal, accounts kept by name */
           var P = Z.plan(T, opt);
           Z.known(P, known);
+          var gone = {};
+          P.docs = P.docs.filter(function (d) {
+            var o = oldJ[d.src.id]; if (!o) return true;
+            if (d.type === 'jv' || sig(o) !== sig(d)) return false;   /* still a journal, or changed by hand since: the old one stays */
+            d.id = o.id; if (o.created) d.created = o.created; d.src = Object.assign({}, d.src, { batch: o.src.batch }); gone[o.id] = 1; P.upgraded = (P.upgraded || 0) + 1; return true;
+          });
+          if (P.upgraded) all = all.filter(function (x) { return !gone[x.id]; });
           P.docs.forEach(function (d) { have[d.src.id] = 1; });
           var ys = P.docs.filter(function (d) { return /^YS\//.test(d.src.id); });
           var CR = later ? Z.carry(T, P, B.accounts(all.concat(ys), seller.name)) : null;
@@ -404,7 +416,7 @@
             Y.P.banks.forEach(function (b) { banks.push(b); });
             Y.P.parties.forEach(function (p) { if (haveP[key(p.name)]) return; haveP[key(p.name)] = 1; recs.push(['party', Object.assign({}, p, { biz: bizId, src: Object.assign({}, p.src, { batch: batch }) })]); });
             Y.P.items.forEach(function (i) { if (haveI[key(i.desc)]) return; haveI[key(i.desc)] = 1; recs.push(['item', Object.assign({}, i, { biz: bizId, src: Object.assign({}, i.src, { batch: batch }) })]); });
-            Y.P.docs.forEach(function (d) { recs.push(['doc', Object.assign({}, d, { seller: seller, src: Object.assign({}, d.src, { batch: batch }) })]); rec.counts[d.type] = (rec.counts[d.type] || 0) + 1; });
+            Y.P.docs.forEach(function (d) { recs.push(['doc', Object.assign({}, d, { seller: seller, src: Object.assign({}, d.src, { batch: d.src.batch || batch }) })]); rec.counts[d.type] = (rec.counts[d.type] || 0) + 1; });
           });
           rec.counts.party = recs.filter(function (x) { return x[0] === 'party'; }).length; rec.counts.item = recs.filter(function (x) { return x[0] === 'item'; }).length;
           return Promise.all([NSStore.meta('groups'), NSStore.meta('banks')]).then(function (m) {

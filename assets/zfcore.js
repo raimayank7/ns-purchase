@@ -308,6 +308,32 @@
       add({ type: 'jv', no: label + ' (ZEEFA)', date: d.date, lines: ls, narr: 'ZEEFA posting of ' + label, fixOf: d.src.id, src: src(id + '#fix') });
     }
 
+    /* a bank or cash voucher (5 Dec 2026, owner: "all bank entries came in as journals"): money in, money out or a contra, as NSBiz
+       makes them. One cash or bank account on one side and the other ledgers on the other side: a Receipt / Payment with ledgers
+       (gen: 1, the A-10 kind, posting exactly ZEEFA's lines); only money accounts (cash to bank, bank to cash, bank to bank): a contra.
+       Anything else (money on both sides, a voucher with no money account) stays a journal. */
+    function isMoney(l) { return l.a === 'cash' || /^bank(:|$)/.test(l.a || ''); }
+    function money(ls, ref, date, narr, e, id) {
+      if (e !== 'B' && e !== 'V') return null;
+      var mo = ls.filter(isMoney), other = ls.filter(function (l) { return !isMoney(l); });
+      if (!mo.length) return null;
+      var acs = {}; mo.forEach(function (l) { acs[l.a] = 1; });
+      var base = { date: date, no: ref, narr: narr, zftype: e, src: src(id) };
+      if (!other.length) {
+        if (mo.length !== 2 || Object.keys(acs).length !== 2) return null;
+        var f = mo.filter(function (l) { return l.cr > 0; })[0], to = mo.filter(function (l) { return l.dr > 0; })[0];
+        if (!f || !to || Math.abs(f.cr - to.dr) >= 0.005) return null;
+        return Object.assign(base, { type: 'contra', from: f.a, to: to.a, amount: to.dr, ref: ref, notes: narr });
+      }
+      if (Object.keys(acs).length !== 1) return null;
+      var mdr = mo.reduce(function (a, l) { return r2(a + l.dr); }, 0), mcr = mo.reduce(function (a, l) { return r2(a + l.cr); }, 0);
+      if (mdr && mcr) return null;   /* money in and out in one voucher */
+      var ac = mo[0].a, inn = mdr > 0, net = inn ? mdr : mcr, fp = other.filter(function (l) { return l.a === 'party'; })[0];
+      var d = Object.assign(base, { type: inn ? 'receipt' : 'voucher', gen: 1, acct: ac, mode: ac === 'cash' ? 'cash' : 'bank', lines: other, amount: net, total: net, buyer: { name: fp ? fp.party : '' } });
+      if (ac !== 'cash') d.bacct = ac;
+      if (inn) d.kind = 'pay'; else d.forBill = false;
+      return d;
+    }
     /* every other voucher (bank, cash, journal, TDS, any bill left out above): a journal of ZEEFA's own ledger lines */
     var NAMES = { B: 'Bank', V: 'Cash', J: 'Journal', TDS: 'TDS' };
     Object.keys(LG).forEach(function (gk) {
@@ -318,7 +344,9 @@
       var s = ls.reduce(function (a, l) { return r2(a + l.dr - l.cr); }, 0);
       if (s) { ls.push({ a: 'ocl:zeefa difference', dr: s < 0 ? -s : 0, cr: s > 0 ? s : 0 }); warn.push({ w: 'onesided', id: id, amt: s }); }
       if (!ls.length) return;
-      add({ type: 'jv', no: (NAMES[e] || e) + ' ' + (t(rows[0].REFNO) || vn), date: date, lines: ls, narr: narr, zftype: e, src: src(id) });
+      var ref = t(rows[0].REFNO) || String(vn), mv = money(ls, ref, date, narr, e, id);
+      if (mv) { add(mv); return; }
+      add({ type: 'jv', no: (NAMES[e] || e) + ' ' + ref, date: date, lines: ls, narr: narr, zftype: e, total: r2(ls.reduce(function (a, l) { return a + l.dr; }, 0)), src: src(id) });
     });
 
     /* opening balances (only for the first year brought into a business) */

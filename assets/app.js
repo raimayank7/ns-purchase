@@ -329,6 +329,7 @@
     if (R === 'in' || R === 'refund' || R === 'exp' || R === 'ob' || R === 'contra' || B.bounced(d) && d.type === 'receipt') return num(d.amount);
     if (B.bounced(d)) return r2((d.lines || []).reduce(function (a, l) { return a + num(l.amt); }, 0));
     if (R === 'out' || R === 'outexp') return r2((d.lines || []).reduce(function (a, l) { return a + num(l.amt); }, 0));
+    if (R === 'jv' && !num(d.total)) return r2((d.lines || []).reduce(function (a, l) { return a + num(l.dr); }, 0));   /* a journal brought in from other software carries no total (it showed 0.00) */
     return num(d.total);
   }
 

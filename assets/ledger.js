@@ -108,7 +108,7 @@
     var body = !shown ? '' : view === 'bills' ? billsSheet(k, p, r) : view === 'letter' ? letterSheets(k, p, r) : ledgerSheet(k, p, r, types);
     var names = partyNames(), ents = A.mine().filter(function (d) { return B.partiesOf(d)[k] && B.role(d) && (d.date || '') >= r[0] && (d.date || '') <= r[1]; }).sort(A.byDate);
     return '<p><a href="#parties" class="link" data-back>' + esc(T('back')) + '</a></p>' +
-      '<div class="tools-row lg-switch"><label><span>' + esc(T('lg_switch')) + '</span> <input type="search" list="lg-parties" data-pswitch placeholder="' + esc(T('lg_switchph')) + '" autocomplete="off" value=""></label>' +
+      '<div class="tools-row lg-switch"><label><span>' + esc(T('lg_switch')) + '</span> <input type="text" list="lg-parties" data-pswitch placeholder="' + esc(T('lg_switchph')) + '" autocomplete="off" value=""></label>' +
         '<datalist id="lg-parties">' + names.map(function (x) { return '<option value="' + esc(x.name) + '" label="' + esc(enBal(x.bal)) + '"></option>'; }).join('') + '</datalist>' +
         '<button type="button" class="btn sm" data-pnext="-1" aria-label="' + esc(T('lg_prev')) + '">&lsaquo;</button><button type="button" class="btn sm" data-pnext="1" aria-label="' + esc(T('lg_next')) + '">&rsaquo;</button></div>' +
       '<div class="pane-hd"><h2>' + esc(p.name) + (g ? ' <small class="pill">' + esc(A.gname(g)) + '</small>' : '') + '</h2><div class="quick">' +
@@ -140,7 +140,10 @@
     var ps = $('[data-pswitch]', pane), names = partyNames();
     function goParty(v) {
       v = String(v || '').trim(); if (!v) return;
-      var hit = names.filter(function (x) { return x.name === v; })[0] || names.filter(function (x) { return key(x.name) === key(v); })[0];
+      var kv = key(v), hit = names.filter(function (x) { return x.name === v; })[0] || names.filter(function (x) { return key(x.name) === kv; })[0];
+      /* part of a name typed (5 Dec 2026: Enter on a half name did nothing): the one party it fits, else the first whose name starts with it */
+      if (!hit) { var has = names.filter(function (x) { return key(x.name).indexOf(kv) >= 0; }); hit = has.length === 1 ? has[0] : has.filter(function (x) { return key(x.name).indexOf(kv) === 0; })[0]; }
+      if (hit && hit.key === k) { ps.value = ''; return; }
       if (hit) location.hash = '#st/' + encodeURIComponent(hit.key);
     }
     if (ps) { ps.addEventListener('change', function () { goParty(ps.value); }); ps.addEventListener('keydown', function (e) { if (e.key === 'Enter') goParty(ps.value); }); }
