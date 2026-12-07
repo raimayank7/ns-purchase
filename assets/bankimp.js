@@ -87,6 +87,7 @@
     get.then(function (rows) { setRows(rows, file.name); }).catch(function (e) { NS.toast(BI(e && /password/i.test(e.message || '') ? 'xlpw' : 'readfail'), 'bad'); });
   }
   function setRows(rows, name, map, keep) {
+    SETTLED = null;
     rows = (rows || []).filter(function (r) { return r && r.some(function (c) { return String(c == null ? '' : c).trim(); }); });
     var from = keep ? keep.header : map ? (BS && BS.header) : undefined, S = K.statement(rows, map, from), prevEdits = keep ? keep.edits || {} : BS && BS.edits && map ? BS.edits : {}, laid = false;
     if (!map && !keep) layouts().forEach(function (L) { var S2 = K.statement(rows, L.map, -1); if (S2.lines.length > S.lines.length || (S2.lines.length && S2.lines.length === S.lines.length && S.guessed)) { S = S2; laid = true; } });
@@ -255,6 +256,27 @@
     }).catch(function () { busy = false; CX = null; NS.toast(BI('postfail'), 'bad'); A.show(); });
   }
 
+  /* one line, one tap: the receipt against the bill named in the details is saved at once (closed years refused as in post());
+     Undo deletes that receipt again (it goes to the recycle bin like any deleted record) and the line comes back as it was */
+  var SETTLED = null;
+  function settleOne(i) {
+    if (busy) return;
+    var e = entryAt(i), l = BS.lines[i], c = ctx(); if (!e || !l || e.kind !== 'in' || !e.billId) return;
+    if (A.closedMsg && A.closedMsg(l.date)) { NS.toast(A.closedMsg(l.date), 'bad'); return; }
+    var bill = c.bills.filter(function (b) { return b.id === e.billId; })[0]; if (!bill) return;
+    var r = I.records(e, l, { seller: sellerCopy(), file: BS.name || '', bills: c.bills, no: nextNoFn(), bacct: bankAcct() }); if (!r) return;
+    busy = true;
+    NSStore.put('doc', r).then(function () {
+      busy = false; SETTLED = { id: r.id, no: bill.no, party: bill.party, rno: r.no || '', key: e.key }; CX = null; SUG = null;
+      if (BS.edits[e.key]) delete BS.edits[e.key];
+      NS.toast(BI('settled', { b: bill.no || '—', p: bill.party, r: r.no || '' })); A.show();
+    }, function (err) { busy = false; NS.toast((err && err.message) || BI('postfail'), 'bad'); });
+  }
+  function undoSettle() {
+    var s0 = SETTLED; if (!s0 || busy) return; busy = true;
+    NSStore.del('doc', s0.id).then(function () { busy = false; SETTLED = null; CX = null; SUG = null; A.show(); }, function (err) { busy = false; NS.toast((err && err.message) || BI('postfail'), 'bad'); });
+  }
+
   /* ---------- screen ---------- */
   var KINDS = ['', 'in', 'out', 'exp', 'oinc', 'contra'], OV = {};
   /* the old kind list, only behind the small "Change type" link of a line where the kind is a real question */
@@ -313,6 +335,8 @@
     var kwl = e.kind && e.kind !== 'susp' ? '<button type="button" class="bi-lnk" data-bikw="' + e.i + '" title="' + esc(BI('kw_hint')) + '">+ ' + esc(BI('kw_one')) + '</button>' : '';
     var chg = ambiguous(e) ? (OV[e.i] ? kindSel(e) : '<button type="button" class="bi-lnk" data-bitype="' + e.i + '">' + esc(BI('chtype')) + '</button>') : '';
     var why = e.edited ? '' : e.why ? '<span class="soft bi-why' + (e.conf === 'guess' ? ' bi-guess' : '') + '">' + esc(BI(e.why)) + '</span>' : '';
+    /* the bill number of an open sales bill is in the details (UPI QR note, owner 7 Dec 2026): one tap settles that bill, with Undo */
+    if (e.status === 'new' && e.kind === 'in' && e.billId && !e.problem && (e.conf === 'billno' || (BS.edits[e.key] && BS.edits[e.key].billId))) why += ' <button type="button" class="btn sm" data-bisettle="' + e.i + '">' + esc(BI('settle')) + '</button>';
     var state = e.status === 'done' ? '<span class="soft">' + esc(BI('s_done')) + '</span>' : e.status === 'inbooks' ? '<span class="soft">' + esc(BI('s_inbooks')) + '</span>' : why;
     return '<tr data-birow="' + e.i + '"' + (e.status !== 'new' ? ' class="soft"' : '') + '><td><input type="checkbox" data-bipost="' + e.i + '"' + (e.post ? ' checked' : '') + (e.problem && !e.post ? ' disabled' : '') + ' aria-label="' + esc(BI('postthis')) + '"></td>' +
       '<td>' + NS.fmtDate(l.date) + '</td><td class="l bi-desc">' + esc(l.desc || '—') + (l.ref ? ' <span class="mono soft">' + esc(l.ref) + '</span>' : '') + '</td><td class="n">' + (l.dr ? money(l.dr, false) : '') + '</td><td class="n">' + (l.cr ? money(l.cr, false) : '') + '</td>' +
@@ -334,7 +358,7 @@
     var pager = pages > 1 ? '<div class="bi-pager"><button type="button" class="btn sm" data-bipage="-1"' + (page ? '' : ' disabled') + '>' + esc(BI('prev')) + '</button> <span class="soft">' + esc(BI('pageof', { a: page * PAGE + 1, b: Math.min(shown.length, (page + 1) * PAGE), n: shown.length })) + '</span> <button type="button" class="btn sm" data-bipage="1"' + (page < pages - 1 ? '' : ' disabled') + '>' + esc(BI('next')) + '</button></div>' : '';
     var vis = shown.slice(page * PAGE, (page + 1) * PAGE), allOn = vis.length && vis.every(function (e) { return e.post || e.problem; });
     return {
-      top: tiles + (rev.length ? '<p class="sb-note">' + esc(BI('parkn', { n: rev.length })) + ' <button type="button" class="btn sm" data-bipark>' + esc(BI('parkall')) + '</button></p>' : '') + (guess ? '<p class="sb-note">' + esc(BI('guessn', { n: guess })) + ' <button type="button" class="btn sm" data-biguess>' + esc(BI('guessshow')) + '</button></p>' : ''), pg: pager,
+      top: tiles + (SETTLED ? '<p class="sb-note bi-settled" role="status">' + esc(BI('settled', { b: SETTLED.no || '—', p: SETTLED.party, r: SETTLED.rno })) + ' <button type="button" class="btn sm" data-biundo>' + esc(BI('undo')) + '</button></p>' : '') + (rev.length ? '<p class="sb-note">' + esc(BI('parkn', { n: rev.length })) + ' <button type="button" class="btn sm" data-bipark>' + esc(BI('parkall')) + '</button></p>' : '') + (guess ? '<p class="sb-note">' + esc(BI('guessn', { n: guess })) + ' <button type="button" class="btn sm" data-biguess>' + esc(BI('guessshow')) + '</button></p>' : ''), pg: pager,
       head: '<tr><th><input type="checkbox" data-biallpage' + (allOn ? ' checked' : '') + ' aria-label="' + esc(BI('tickpage')) + '" title="' + esc(BI('tickpage')) + '"></th><th>' + esc(BI('c_date')) + '</th><th class="l">' + esc(BI('c_desc')) + '</th><th class="n">' + esc(BI('wd')) + '</th><th class="n">' + esc(BI('dep')) + '</th><th class="l">' + esc(BI('ledger')) + '</th></tr>',
       rows: vis.map(function (e) { return { i: e.i, h: rowHtml(e) }; }), empty: '<tr><td colspan="6" class="soft">' + esc(BI('none')) + '</td></tr>',
       foot: '<button type="button" class="btn primary" data-bipostall' + (ready.length ? '' : ' disabled') + '>' + esc(BI('postn', { n: ready.length })) + '</button> <span class="soft">' + esc(BI('sum', { i: money(din, false), o: money(dout, false) })) + '</span> <progress class="bi-prog" hidden></progress>'
@@ -508,6 +532,8 @@
       if (b.hasAttribute('data-bitype')) { var ti = b.getAttribute('data-bitype'); OV[ti] = true; WANT = '[data-bikind="' + ti + '"]'; refresh(pane); return; }
       if (b.hasAttribute('data-bipage')) { page += +b.getAttribute('data-bipage'); refresh(pane); var t = $('.bi-t', body); if (t) t.scrollIntoView({ block: 'start' }); return; }
       if (b.hasAttribute('data-biguess')) { filt = 'guess'; page = 0; var f2 = $('[data-bifilt]', pane); if (f2) f2.value = 'guess'; refresh(pane); return; }
+      if (b.hasAttribute('data-bisettle')) { settleOne(+b.getAttribute('data-bisettle')); return; }
+      if (b.hasAttribute('data-biundo')) { undoSettle(); return; }
       if (b.hasAttribute('data-bipostall')) {
         var list = entries().filter(function (e) { return e.post && !e.problem; });
         var ns = list.filter(function (e) { return e.kind === 'susp'; }).length, msg = BI('confirm', { n: list.length }) + (ns ? ' ' + BI('confirm_s', { s: ns }) : '');

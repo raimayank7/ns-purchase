@@ -247,8 +247,14 @@
       }
       /* 4. salary or wages paid to a person who is not a party */
       if (!e.kind && dir === 'dr' && /^(salary|salaries|wages?)$/.test(py.purpose) && (!ctx.ledset || ctx.ledset['exp|salary and wages'])) { e.kind = 'exp'; e.name = 'Salary and wages'; e.conf = 'hint'; e.why = 'h_salary'; }
+      /* 4b. money in whose details carry the number of an open sales bill (the UPI QR on NSBiz bills puts the number in the payment note,
+         owner 7 Dec 2026): that bill and its customer, unless the user's own rule or keyword already named another party */
+      if (dir === 'cr' && (!e.kind || e.conf === 'guess' || e.kind === 'in')) {
+        var bn = billNoIn(l.desc + ' ' + l.ref, ctx.bills, used);
+        if (bn && (!e.kind || e.conf === 'guess' || key(e.name) === key(bn.party))) { e.kind = 'in'; e.name = bn.party; e.billId = bn.id; used[bn.id] = 1; e.conf = 'billno'; e.why = 'w_billno'; e.billNo = bn.no; }
+      }
       /* 5. an open bill of exactly this amount (customer for money in, supplier for money out) */
-      if (e.kind === 'in' || e.kind === 'out') {
+      if ((e.kind === 'in' || e.kind === 'out') && e.conf !== 'billno') {
         var ex = (billAmt[(e.kind === 'in' ? 'recv' : 'pay') + Math.round(amt * 100)] || []).filter(function (b) { return key(b.party) === key(e.name) && !used[b.id]; });
         if (ex.length) { ex.sort(function (a, b) { return a.date.localeCompare(b.date); }); e.billId = ex[0].id; used[ex[0].id] = 1; e.why = e.conf === 'rule' ? 'w_rulebill' : 'w_namebill'; }
       } else if (!e.kind) {
@@ -292,6 +298,19 @@
   /* ---------- the records ----------
      e: { kind, name, billId, from, note }, l: the statement line, o: { seller, no (function (type, prefix, date) -> next number), file, bills (open bills), mode,
      bacct (which of the business's banks the statement is from: 'bank:<name>'; none = the default bank) } */
+  /* the open sales bill whose number is written in a bank line (letters and digits only: INV/26-27/001 = INV2627001). At least 5 of them,
+     6 when digits only; not part of a longer number; the longest number wins; two bills with one number give nothing (biz4core.js billNoIn) */
+  function flatNo(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function billNoIn(text, bills, used) {
+    var t = flatNo(text), hit = null, tie = false; if (!t) return null;
+    (bills || []).forEach(function (b) {
+      if (b.side !== 'recv' || !(b.left > 0.004) || used && used[b.id]) return;
+      var n = flatNo(b.no); if (n.length < 5 || (/^\d+$/.test(n) && n.length < 6)) return;
+      var at = t.indexOf(n); if (at < 0 || (/\d$/.test(n) && /\d/.test(t.charAt(at + n.length)))) return;
+      if (!hit || n.length > flatNo(hit.no).length) { hit = b; tie = false; } else if (n.length === flatNo(hit.no).length && hit.id !== b.id) tie = true;
+    });
+    return tie ? null : hit;
+  }
   function modeOf(l) { var t = String(l.desc + ' ' + l.ref).toLowerCase(); return /\bupi\b/.test(t) ? 'upi' : 'bank'; }
   function records(e, l, o) {
     var amt = l.cr || l.dr, mode = modeOf(l), ref = l.ref || (String(l.desc).match(/\b\d{9,16}\b/) || [''])[0] || '', note = e.note || l.desc || '', base = { app: 1, bsk: e.key, bsfile: o.file || '', seller: o.seller, date: l.date };
@@ -373,6 +392,6 @@
   /* the bsk keys of the records already in the books (a record can carry one key) */
   function doneKeys(docs) { var o = {}; (docs || []).forEach(function (d) { if (d && d.bsk) o[d.bsk] = 1; }); return o; }
 
-  var API = { key: key, words: words, tokens: tokens, pattern: pattern, payee: payee, core: core, partyIndex: partyIndex, batchOf: batchOf, lineKeys: lineKeys, suggest: suggest, learn: learn, records: records, problem: problem, doneKeys: doneKeys, kwNorm: kwNorm, fromLedger: fromLedger, allowed: allowed, ledgerOf: ledgerOf, SUSP: SUSP, modeOf: modeOf };
+  var API = { key: key, words: words, tokens: tokens, pattern: pattern, payee: payee, core: core, partyIndex: partyIndex, batchOf: batchOf, lineKeys: lineKeys, suggest: suggest, learn: learn, records: records, problem: problem, doneKeys: doneKeys, kwNorm: kwNorm, fromLedger: fromLedger, allowed: allowed, ledgerOf: ledgerOf, SUSP: SUSP, modeOf: modeOf, billNoIn: billNoIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.NSBI = API;
 })(this);

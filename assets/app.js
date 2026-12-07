@@ -501,6 +501,7 @@
       if (B.bounced(d)) pills += ' <span class="pill bad">' + esc(T('c_bounce')) + '</span>';
       else if (d.mode === 'cheque' && d.chq && d.chq.st && d.chq.st !== 'ok') pills += ' <span class="pill warn">' + esc(T('c_' + d.chq.st)) + '</span>';
       if (d.status === 'inv' && d.invNo) pills += ' <span class="pill ok">' + esc(T('made', { x: d.invNo })) + '</span>';
+      if (opts.ei) pills += eiPills(d);
       var acts = [], ib = function (attr, ic, lbl, cls) { return '<button type="button" class="btn sm ib' + (cls ? ' ' + cls : '') + '" ' + attr + ' title="' + esc(lbl) + '" aria-label="' + esc(lbl) + '">' + NS.icSvg(ic) + '</button>'; };
       /* every entry opens to look at it (its lines, its accounting entry, the bill photo); the small buttons show only an icon, the name on hover */
       acts.push(ib('data-view="' + d.id + '"', 'eye', T('open')));
@@ -525,6 +526,40 @@
         '<b class="amt">' + money(amountOf(d)) + '</b>' + phRow(d, left, ty) + '</div><div class="acts">' + acts.join('') + '</div></li>';
     }).join('') + '</ul>';
   }
+  /* E-invoice and e-way bill status of a sales bill, from what einv.js keeps on it (d.irn: irn, ack, ackDt, ewb, ewbDt, ewbTill).
+     A bill needs an e-invoice when the business's turnover band (the e-invoice panel's setting, saved on the business or on this
+     device) is above Rs 5 crore and the bill is a GST tax invoice, export invoice or sales credit/debit note to a registered buyer
+     (GSTIN), an export or SEZ supply. Bills of supply, cash memos and bills to buyers without GSTIN never need one. */
+  var EIB = null;
+  function eiBand() {
+    var b = (BIZ && BIZ.aato) || '';
+    if (!b) try { b = localStorage.getItem('ns-aato') || ''; } catch (e) {}
+    if (!b) {   /* else the band chosen on this business's newest bill (the e-invoice panel keeps it on the bill too) */
+      if (!EIB || EIB[0] !== C.doc || EIB[1] !== bizName()) { var best = null; mine().forEach(function (d) { if (d.einv && d.einv.aato && (!best || (d.date || '') > (best.date || ''))) best = d; }); EIB = [C.doc, bizName(), best ? best.einv.aato : '']; }
+      b = EIB[2];
+    }
+    return b;
+  }
+  function eiOn() { var b = eiBand(); return b === '5to10' || b === '10p'; }
+  function eiNeeds(d) {
+    var ty = d.type || 'invoice', s = d.seller || {}, by = d.buyer || {};
+    if (d.cancelled || s.reg === 'unreg' || s.reg === 'comp') return false;
+    if (ty === 'expinv') return true;
+    if (!(ty === 'invoice' && (d.kind || 'tax') === 'tax') && !(ty === 'note' && d.side !== 'purchase')) return false;
+    var sup = d.einv && d.einv.sup || '';
+    return /^(SEZ|EXP)/.test(sup) || !!(by.gstin && NS.gstinCheck && NS.gstinCheck(by.gstin).ok);
+  }
+  function eiPills(d) {
+    var i = d.irn || {}, p = '';
+    if (i.irn) p += ' <span class="pill ok" title="IRN ' + esc(i.irn) + (i.ack ? ' · Ack ' + esc(i.ack) : '') + '">' + esc(T('ei_irn')) + '</span>';
+    else if (eiOn() && eiNeeds(d)) p += ' <span class="pill warn">' + esc(T('ei_none')) + '</span>';
+    if (i.ewb) { var gone = eiGone(i.ewbTill); p += ' <span class="pill' + (gone ? '' : ' ok') + '">' + esc(T('ei_ewb', { no: i.ewb })) + (i.ewbTill ? ' · ' + esc(T(gone ? 'ei_ended' : 'ei_till', { d: eiDate(i.ewbTill) })) : '') + '</span>'; }
+    return p;
+  }
+  /* the portal writes dates as 2026-12-10 23:59:00 or 10/12/2026 11:59:00 PM */
+  function eiIso(v) { var s = String(v || ''), m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0]; m = s.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
+  function eiDate(v) { var i = eiIso(v); return i ? ldate(i) : String(v || ''); }
+  function eiGone(v) { var i = eiIso(v); return !!i && i < NS.today(); }
   function leftMap(D) { var m = {}; D.forEach(function (d) { if (/^(sale|buy|sdeb)$/.test(B.role(d))) m[d.id] = 0; }); B.bills(D, bizName()).bills.forEach(function (b) { m[b.id] = b.left; DUE[b.id] = b.due || ''; }); return m; }
   function searchBar(filters) {
     return '<div class="tools-row"><label class="sr" for="app-q">' + esc(T('search')) + '</label><input id="app-q" type="search" data-q value="' + esc(q) + '" placeholder="' + esc(T('search')) + '">' +
@@ -543,9 +578,13 @@
   function salesHtml() {
     var D = mine(), L = leftMap(D);
     var list = D.filter(function (d) { return SALES[d.type || 'invoice'] && !(d.type === 'note' && d.side === 'purchase'); }).filter(match).filter(function (d) {
+      if (filt === 'noeinv') return eiNeeds(d) && !(d.irn && d.irn.irn);
       if (filt === 'unpaid') return L[d.id] > 0.004; if (filt === 'overdue') return L[d.id] > 0.004 && overdueDays(d.id) > 0; if (filt === 'paid') return L[d.id] != null && L[d.id] <= 0.004; return true; }).filter(typeOk).sort(byDate);
     list = sorted(list);
-    return '<div class="pane-hd" data-phkind="sales"><h2>' + esc(T('sales')) + '</h2><a class="btn primary" href="' + toolUrl('billing') + '">+ ' + esc(T('newinv')) + '</a></div>' + searchBar(['all', 'unpaid', 'overdue', 'paid']) + rowsHtml(list.slice(0, 200), { left: L });
+    var eo = eiOn(), noei = eo ? D.filter(function (d) { return SALES[d.type || 'invoice'] && eiNeeds(d) && !(d.irn && d.irn.irn); }).length : 0;
+    return '<div class="pane-hd" data-phkind="sales"><h2>' + esc(T('sales')) + '</h2><a class="btn primary" href="' + toolUrl('billing') + '">+ ' + esc(T('newinv')) + '</a></div>' +
+      (noei && filt !== 'noeinv' ? '<p class="callout ei-need" role="note">' + esc(T('ei_needn', { n: noei })) + ' <button type="button" class="btn sm" data-filt="noeinv">' + esc(T('noeinv')) + '</button></p>' : '') +
+      searchBar(['all', 'unpaid', 'overdue', 'paid'].concat(eo || filt === 'noeinv' ? ['noeinv'] : [])) + (filt === 'noeinv' ? '<p class="soft">' + esc(T('ei_needh')) + '</p>' : '') + rowsHtml(list.slice(0, 200), { left: L, ei: true });
   }
   function buyHtml() {
     var D = mine(), L = leftMap(D);
@@ -869,6 +908,14 @@
     window.addEventListener('afterprint', off);
     setTimeout(function () { window.print(); }, 60);
   }
+  /* e-invoice and e-way bill lines on the bill view: shown when the bill has them, or when it needs an e-invoice and has none */
+  function eiRows(d) {
+    var i = d.irn || {}, r = function (k, v) { return '<tr><th scope="row">' + esc(T(k)) + '</th><td>' + v + '</td></tr>'; }, h = '';
+    if (i.irn) h += r('vw_einv', esc(T('ei_irnv')) + ' · <span class="nw"><bdi>' + esc(i.irn.slice(0, 16)) + '…</bdi></span>' + (i.ack ? ' · Ack <bdi>' + esc(i.ack) + '</bdi>' : '') + (i.ackDt ? ' · ' + esc(eiDate(i.ackDt)) : ''));
+    else if (eiNeeds(d) && (eiOn() || i.ewb)) h += r('vw_einv', '<span class="pill warn">' + esc(T('ei_nonev')) + '</span>');
+    if (i.ewb) { var gone = eiGone(i.ewbTill); h += r('vw_ewb', '<bdi>' + esc(i.ewb) + '</bdi>' + (i.ewbDt ? ' · ' + esc(eiDate(i.ewbDt)) : '') + (i.ewbTill ? ' · ' + esc(T(gone ? 'ei_ended' : 'ei_till', { d: eiDate(i.ewbTill) })) : '')); }
+    return h;
+  }
   function viewDoc(id) {
     var d = C.doc.filter(function (x) { return x.id === id; })[0]; if (!d) return;
     var ty = d.type || 'invoice', appMade = d.app || /^(pbill|exp|ob|contra)$/.test(ty), url = docUrl(d), m = function (v) { return v ? money(v) : ''; };
@@ -878,7 +925,7 @@
     var h = '<div class="vw-top"><div><b class="vw-ttl">' + esc(docName(d)) + ' ' + esc(d.no || d.billNo || d.vno || '') + '</b><br><span class="soft">' + ldate(d.date) + (party ? ' · ' + esc(party) : '') + '</span></div>' +
       '<b class="vw-amt">' + money(amountOf(d)) + '</b></div>';
     h += '<table class="tbl vw-facts"><tbody>' + row('vw_mode', esc(ENMODE[d.mode] || d.mode || '')) + row('vw_ref', esc(d.ref || d.billNo && d.no !== d.billNo && d.billNo || '')) +
-      row('vw_head', d.cat ? esc(EXP.indexOf(d.cat) >= 0 ? T('ex_' + d.cat) : catName(d.cat)) : '') + row('vw_due', d.due ? ldate(d.due) : '') + '</tbody></table>';
+      row('vw_head', d.cat ? esc(EXP.indexOf(d.cat) >= 0 ? T('ex_' + d.cat) : catName(d.cat)) : '') + row('vw_due', d.due ? ldate(d.due) : '') + eiRows(d) + '</tbody></table>';
     if (d.items && d.items.length) h += '<h3>' + esc(T('vw_items')) + '</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + esc(T('lg_itm')) + '</th><th class="n">' + esc(T('lg_iqty')) + '</th><th class="n">' + esc(T('vw_rate')) + '</th><th class="n">' + esc(T('vw_gst')) + '</th><th class="n">' + esc(T('lg_iamt')) + '</th></tr></thead><tbody>' +
       d.items.map(function (it) { var a = num(it.qty || 0) * num(it.rate || 0) * (1 - num(it.disc || 0) / 100); return '<tr><td>' + esc(it.desc || '') + (it.hsn ? ' <small class="soft">HSN ' + esc(it.hsn) + '</small>' : '') + '</td><td class="n">' + esc(String(it.qty == null ? '' : it.qty)) + (it.unit ? ' ' + esc(it.unit) : '') + '</td><td class="n">' + m(num(it.rate)) + '</td><td class="n">' + (it.gst != null && it.gst !== '' ? esc(it.gst) + '%' : '') + '</td><td class="n">' + m(a) + '</td></tr>'; }).join('') + '</tbody></table></div>';
     var P = [];
