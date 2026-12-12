@@ -392,7 +392,9 @@
       var pane = $('[data-pane]');
       $('[data-mode]').textContent = T(NSStore.mode() === 'vault' ? 'vault' : 'local');
       labels();
-      document.documentElement.classList.toggle('app-in', !!BIZ);
+      /* owner 11 Dec 2026: the website introduction above the software looked "half software and half introduction": the App itself
+         never shows it (it stays in the page for search engines); door sites (khata, cheque...) keep their intro until a business exists */
+      document.documentElement.classList.toggle('app-in', !!BIZ || !DOOR);
       /* a business moving from other software starts with no business: the import screen makes it */
       if (!BIZ && cur === 'mig' && EXT.mig && !DOOR) { pane.innerHTML = EXT.mig.html(arg); if (EXT.mig.wire) EXT.mig.wire(pane, arg); return; }
       if (!BIZ) { pane.innerHTML = noBiz(); wireSample(pane); return; }
@@ -417,7 +419,9 @@
     $$('a[href$="how-it-works/"]').forEach(function (a) { a.setAttribute('href', L === 'en' ? '/how-it-works/' : '/' + L + '/how-it-works/'); });
   }
   function noBiz() {
-    return '<div class="card"><h2>' + esc(T('nobiz')) + '</h2><p>' + esc(T('nobizp')) + '</p><p><a class="btn primary" href="' + myUrl('#biz/new') + '">' + esc(T('addbiz')) + '</a></p></div>' +
+    /* the line saying data could not reach the data home sat in the hidden introduction: show it here while it matters */
+    var lo = NSStore.mode() !== 'vault' ? '<p class="app-local" data-mode>' + esc(T('local')) + '</p>' : '';
+    return lo + '<div class="card"><h2>' + esc(T('nobiz')) + '</h2><p>' + esc(T('nobizp')) + '</p><p><a class="btn primary" href="' + myUrl('#biz/new') + '">' + esc(T('addbiz')) + '</a></p></div>' +
       (EXT.mig && !DOOR ? '<div class="card"><h3>Moving from other software?</h3><p>Bring your parties, items, opening balances and past bills across from Tally, Evershine and others. The business is made for you.</p><p><a class="btn" href="#mig">Bring data from other software</a></p></div>' : '') +
       (window.NSSample && !DOOR ? '<div class="card sample-try"><h3>' + esc(T('sm_try')) + '</h3><p>' + esc(T('sm_tryp')) + '</p><p><button type="button" class="btn" data-sample>' + esc(T('sm_try')) + '</button></p></div>' : '');
   }

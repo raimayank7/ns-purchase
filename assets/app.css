@@ -866,3 +866,5 @@ html .hub.picked.tree.no-tree{grid-template-columns:minmax(0,1fr)}.hub.no-tree>.
 
 /* GSTIN and other codes in My data never split over two lines (phone check 3 Dec) */
 .hub :is(span,b,small).mono{white-space:nowrap}
+/* the App's start screen: data could not reach the data home (owner 11 Dec 2026: the introduction no longer shows in the App) */
+.app-local{margin:0 0 14px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--warn,#b45309) 45%,transparent);border-left-width:4px;border-radius:10px;background:color-mix(in srgb,var(--warn,#b45309) 10%,var(--surface));color:var(--ink);font-size:.92rem}

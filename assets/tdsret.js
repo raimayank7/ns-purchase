@@ -129,7 +129,7 @@
       ['Codes', w.tcs ? 'Collection codes of Form No. 143, Note 9 (1068 liquor, 1069 tendu leaves, 1070-1072 timber and forest produce, 1073 scrap, 1074 coal, lignite or iron ore, 1075-1085 motor vehicle and notified goods, 1088-1089 overseas tour, 1090-1092 parking lot, toll plaza, mine or quarry). Remark B = buyer gave Form No. 127 (section 394(2)); C = no PAN (section 397(2)); A = lower-collection certificate.' : 'Section codes of Form No. 140, Note 15 (for example 1023/1024 contractors, 1026 technical fees, 1027 professional fees, 1028 director, 1006 commission, 1008 rent of machinery, 1009 rent of land or building, 1022 interest, 1031 purchase of goods, 1067 partner; salary 1002). Remark A = lower or no deduction certificate; C = no PAN.'],
       ['Source', 'Income-tax Rules, 2026 (G.S.R. 198(E), 20 March 2026), Form No. ' + ST.form + ' and its Notes.'],
       ['How to file', 'Type or paste these rows into the department\'s Return Preparation Utility for Form No. ' + ST.form + ', validate with the File Validation Utility (FVU), then upload on the income-tax portal or at a TIN facilitation centre.'],
-      ['Made by', NS.creditText || 'NSBiz by Nivesh Sahayak']];
+      ['Made by', NS.creditText || 'Made with NSBiz']];
     var fn = (w.tcs ? 'TCS' : 'TDS') + ' Form ' + ST.form + ' ' + ST.fy + '-' + String(+ST.fy + 1).slice(2) + ' Q' + ST.q + '.xlsx';
     NS.loadLazy(['xlsx.js']).then(function () {
       NS.saveFile(NS.xlsx.write([['About', about], ['Part B Challans', [st.chHead].concat(st.chRows)], [w.tcs ? 'Annexure Collectees' : 'Annexure Deductees', [st.head].concat(st.ann)]]), fn);
