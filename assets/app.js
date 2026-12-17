@@ -13,12 +13,15 @@
   function T(k, v) { return NS.t('app.' + k, v); }   /* screen words: the 'app.' keys of i18n.js and the language packs */
 
   var LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  /* NSBiz for Windows serves the App (47101) and the data home (47102) on localhost; every other tool site is its real https site
+     there (it used to point at test ports on the PC: "localhost refused to connect", owner 17 Dec 2026) */
+  var DEV = LOCAL && !/^4710\d$/.test(location.port);
   var TOOLS = (window.NS_CFG && NS_CFG.tools) || [];
   /* shop and trade records (kit.js) open in their own site, which is not in TOOLS */
   var KITSITE = { pos: 'pos', pharma: 'pharmacy', resto: 'restaurant', lr: 'bilty', job: 'job-card', hotel: 'hotel', rentb: 'rent', rabill: 'contractor-bill', fee: 'fee-receipt' };
   KITSITE.jewel = 'jewellery'; KITSITE.garment = 'garment';   /* group C trade tools */
   var SITEOF = { invoice: 'billing', quote: 'quotation', proforma: 'proforma', so: 'sales-order', challan: 'challan', po: 'purchase-order', self: 'self-invoice', note: 'credit-note', cashmemo: 'cash-memo', receipt: 'receipt', voucher: 'voucher', expinv: 'export-invoice' };
-  function toolUrl(site) { var x = TOOLS.filter(function (x) { return x[0] === site; })[0]; if (!x) return '#'; return LOCAL ? 'http://localhost:' + x[4] + '/' : 'https://' + x[1] + '/'; }
+  function toolUrl(site) { var x = TOOLS.filter(function (x) { return x[0] === site; })[0]; if (!x) return '#'; return DEV ? 'http://localhost:' + x[4] + '/' : 'https://' + x[1] + '/'; }
   function myUrl(h) { return (LOCAL ? 'http://localhost:8862/' : 'https://my.niveshsahayak.in/') + (h || ''); }
   /* the shell: document makers and My data open inside the app (a frame next to the menu), not as another website.
      #do/<site><path?query#hash> shows <site> in the frame; Back returns to the screen it was opened from. */
@@ -34,7 +37,7 @@
      'twin' = the App's own copy of the maker (or My data) at /do/<site>/, same engine and data home, shown on an App screen;
      '#<section>' = a door site whose screens the App has itself; 'frame' = any other site, only its content, in the App's frame */
   var INAPP = (window.NS_CFG && NS_CFG.inapp) || {};
-  function siteHome(s) { var x = INAPP[s]; if (!x) return s === 'my' ? myUrl() : toolUrl(s); return LOCAL ? (x[1] ? 'http://localhost:' + x[1] + '/' : '') : 'https://' + x[0] + '/'; }
+  function siteHome(s) { var x = INAPP[s]; if (!x) return s === 'my' ? myUrl() : toolUrl(s); return DEV ? (x[1] ? 'http://localhost:' + x[1] + '/' : '') : 'https://' + x[0] + '/'; }
   function siteOf(u) {
     if (u.origin === location.origin) return '';
     if (u.href.indexOf(myUrl()) === 0) return 'my';

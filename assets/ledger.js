@@ -64,7 +64,7 @@
   /* link to the Share maker (share.niveshsahayak.in) with this party chosen: a snapshot link or file for the customer (platform group P3) */
   function shareUrl(k) {
     var x = (window.NS_CFG && NS_CFG.inapp || {}).share; if (!x) return '';
-    var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    var local = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !/^4710\d$/.test(location.port));
     return (local && x[1] ? 'http://localhost:' + x[1] + '/' : 'https://' + x[0] + '/') + '#stmt/' + encodeURIComponent(k);
   }
 
