@@ -55,7 +55,7 @@
     if (!BS || !BS.lines.length) { delete WIP[bizKey()]; delete WROWS[bizKey()]; }   /* gone at once, so the screen drawn next does not offer it again */
     wipT = setTimeout(function () {
       if (BS && BS.lines.length) {
-        WIP[bizKey()] = { name: BS.name, map: BS.map, header: BS.header, edits: BS.edits, sess: SESS, acct: bankAcct(), at: Date.now() };
+        WIP[bizKey()] = { name: BS.name, map: BS.map, header: BS.header, edits: BS.edits, sess: SESS, acct: bankAcct(), card: BS.card || null, at: Date.now() };
         if (ROWSAVED !== BS.rows) { WROWS[bizKey()] = BS.rows; ROWSAVED = BS.rows; NSStore.meta('bankwiprows', WROWS).catch(function () {}); }
       } else { delete WIP[bizKey()]; delete WROWS[bizKey()]; ROWSAVED = null; NSStore.meta('bankwiprows', WROWS).catch(function () {}); }
       NSStore.meta('bankwip', WIP).catch(function () {});
@@ -69,7 +69,15 @@
   function partyNames() { var o = {}; NS.active(NS.forBiz(A.data().party, A.biz())).forEach(function (p) { o[key(p.name)] = p.name; }); return Object.keys(o).map(function (k) { return o[k]; }).sort(); }
 
   /* ---------- PDF statements: read by NSBankPdf (bankpdf.js, shared with bank-reco.niveshsahayak.in since 28 Nov 2026) ---------- */
-  function pdfRows(file) { return NSBankPdf.rows(file, { page: function (n, total) { if (n % 10 === 0) NS.toast(BI('pdfpage', { a: n, b: total })); } }); }
+  /* a credit card statement (cardread.js) is read entry by entry and checked against its own summary; any other PDF as a bank statement */
+  var NEXTCARD = null;
+  function pdfRows(file) {
+    return NSBankPdf.rows(file, { lines: true, page: function (n, total) { if (n % 10 === 0) NS.toast(BI('pdfpage', { a: n, b: total })); } }).then(function (pages) {
+      var card = window.NSCard && NSCard.isCard(pages) ? NSCard.read(pages) : null;
+      if (card && card.lines.length) { NEXTCARD = card; return NSCard.rows(card); }
+      return NSBank.pdfTable(pages);
+    });
+  }
 
   /* ---------- reading ---------- */
   function readFile(file) {
@@ -86,12 +94,21 @@
     }) : file.text().then(K.csvRows);
     get.then(function (rows) { setRows(rows, file.name); }).catch(function (e) { NS.toast(BI(e && /password/i.test(e.message || '') ? 'xlpw' : 'readfail'), 'bad'); });
   }
+  /* a card statement: what was read and whether its entries add up to the amount due on the statement */
+  function cardNote() {
+    var c = BS && BS.card; if (!c) return '';
+    var who = [c.bank, c.card].filter(Boolean).join(' '), h = '<div class="card bi-card"><p><b>' + esc(BI('card', { w: who || BS.name })) + '</b>' + (c.date ? ' ' + esc(BI('carddate', { d: NS.fmtDate(c.date) })) : '') + '</p>';
+    if (c.check) h += '<p class="' + (c.check.ok ? 'bi-ok' : 'cm-warn') + '">' + esc(BI(c.check.ok ? 'cardok' : 'cardbad', { p: NS.money(c.prev), dr: NS.money(c.dr), cr: NS.money(c.cr), due: NS.money(c.due), d: NS.money(Math.abs(c.check.diff)) })) + '</p>';
+    else h += '<p class="soft">' + esc(BI('cardnosum')) + '</p>';
+    return h + '<p class="soft">' + esc(BI('cardacct')) + '</p></div>';
+  }
   function setRows(rows, name, map, keep) {
     SETTLED = null;
     rows = (rows || []).filter(function (r) { return r && r.some(function (c) { return String(c == null ? '' : c).trim(); }); });
     var from = keep ? keep.header : map ? (BS && BS.header) : undefined, S = K.statement(rows, map, from), prevEdits = keep ? keep.edits || {} : BS && BS.edits && map ? BS.edits : {}, laid = false;
     if (!map && !keep) layouts().forEach(function (L) { var S2 = K.statement(rows, L.map, -1); if (S2.lines.length > S.lines.length || (S2.lines.length && S2.lines.length === S.lines.length && S.guessed)) { S = S2; laid = true; } });
-    BS = { name: name, rows: rows, map: S.map || {}, header: S.header == null ? -1 : S.header, lines: S.lines, edits: prevEdits, laid: laid };
+    BS = { name: name, rows: rows, map: S.map || {}, header: S.header == null ? -1 : S.header, lines: S.lines, edits: prevEdits, laid: laid, card: keep ? keep.card || null : map ? BS && BS.card : NEXTCARD };
+    NEXTCARD = null;
     BS.lines.forEach(function (l, i) { l.i = i; });
     CX = null; SUG = null; SESS = keep && keep.sess || []; page = 0; find = ''; COLD = null;
     saveWip();
@@ -387,7 +404,7 @@
     if (!BS || !BS.lines.length) return head + spb + '<div class="card"><h3>' + esc(BI('start')) + '</h3><p>' + esc(BI('starth')) + '</p>' + (BS && !BS.lines.length ? '<p class="sb-note bad">' + esc(BI('nolines')) + '</p>' + colsHtml() : '') +
       '<ol><li>' + esc(BI('s1')) + '</li><li>' + esc(BI('s2')) + '</li><li>' + esc(BI('s3')) + '</li><li>' + esc(BI('s4')) + '</li></ol><p class="soft">' + esc(BI('priv')) + '</p></div>';
     ctx();
-    return head + spb + (BS.laid ? '<p class="sb-note">' + esc(BI('laid')) + '</p>' : '') + '<p class="sb-note">' + esc(BI('from', { f: BS.name, n: BS.lines.length, a: NS.fmtDate(BS.lines[0].date), b: NS.fmtDate(BS.lines[BS.lines.length - 1].date) })) + '</p>' + '<details class="br-cols"' + (COLD ? ' open' : '') + '><summary>' + esc(BI('cols')) + '</summary>' + colsHtml() + '</details>' +
+    return head + spb + cardNote() + (BS.laid ? '<p class="sb-note">' + esc(BI('laid')) + '</p>' : '') + '<p class="sb-note">' + esc(BI('from', { f: BS.name, n: BS.lines.length, a: NS.fmtDate(BS.lines[0].date), b: NS.fmtDate(BS.lines[BS.lines.length - 1].date) })) + '</p>' + '<details class="br-cols"' + (COLD ? ' open' : '') + '><summary>' + esc(BI('cols')) + '</summary>' + colsHtml() + '</details>' +
       '<div class="tools-row">' + (A.banks && A.banks().length > 1 ? '<label>' + esc(A.T('bankacct')) + ' <select data-biacct>' + A.banks().map(function (x) { return '<option value="' + esc(x.k) + '"' + (x.k === bankAcct() ? ' selected' : '') + '>' + esc(A.bankLabel(x)) + '</option>'; }).join('') + '</select></label> ' : '') +
       '<label>' + esc(BI('show')) + ' <select data-bifilt>' + [['todo', 'f_todo'], ['ready', 'f_ready'], ['review', 'f_review'], ['susp', 'f_susp'], ['all', 'f_all']].map(function (x) { return '<option value="' + x[0] + '"' + (filt === x[0] ? ' selected' : '') + '>' + esc(BI(x[1])) + '</option>'; }).join('') + '</select></label> ' +
       '<label>' + esc(BI('find')) + ' <input type="search" data-bifind value="' + esc(find) + '" placeholder="' + esc(BI('findph')) + '"></label></div>' +
