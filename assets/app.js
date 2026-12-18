@@ -119,7 +119,7 @@
   function frame(a) {
     var site = a.split(/[\/?#]/)[0], rest = a.slice(site.length) || '/';
     var how = (INAPP[site] || [])[2] || (site === 'my' ? 'twin' : 'frame'), path = rest.replace(/[?#].*$/, '');
-    var url = site === 'page' ? rest : site === 'web' ? decodeURIComponent(rest.slice(1)) : how === 'twin' && path === '/' ? '/do/' + site + rest : siteHome(site).replace(/\/$/, '') + rest;
+    var url = site === 'page' ? rest : site === 'web' ? decodeURIComponent(rest.slice(1)) : how === 'twin' && (path === '/' || ((INAPP[site] || [])[4] || []).indexOf(path) >= 0) ? '/do/' + site + rest : siteHome(site).replace(/\/$/, '') + rest;
     if (how === 'twin' && site !== 'my' && rest === '/') url += '?new=1';   /* "New ...": a fresh document, not the one last opened */
     var title = frameTitle(site, rest);
     var pane = $('[data-pane]'), sh = shelfEl(), box = curBox();
