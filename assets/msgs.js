@@ -148,7 +148,8 @@
     if (!due) return;
     var keep = { src: ST.src, min: ST.min, group: ST.group, tpl: ST.tpl, text: ST.text, list: ST.list };
     Object.assign(ST, { src: due.src, min: due.min, group: due.group, tpl: due.tpl, text: due.text, list: due.list || null });
-    preview(); var P = ST.prev; Object.assign(ST, keep); ST.prev = null;
+    ST.prev = null; preview(); var P = ST.prev; Object.assign(ST, keep); ST.prev = null;
+    if (P && P.tpl && P.tpl.kind === 'promo' && !M.promoOk()) return;   /* stays waiting until 10 am to 9 pm */
     due.state = 'sending'; save();
     if (!P || !P.msgs) { due.state = 'failed'; save(); return; }
     if (P.acct.own) { due.state = 'done'; due.sent = 0; save(); if (NS.toast) NS.toast('Time to send "' + P.tpl.name + '" on your WhatsApp: open Messages.'); run(P, due.id); return; }
@@ -425,12 +426,17 @@
     if (op === 'resend') {
       var fail = ST.log.filter(function (l) { return !l.ok && l.to && l.text; }); if (!fail.length) { ST.msg = 'Nothing failed.'; A.show(); return; }
       var byT = {}; fail.forEach(function (l) { (byT[l.tpl] = byT[l.tpl] || []).push(l); });
-      Object.keys(byT).forEach(function (tn) {
+      var chain = Promise.resolve(), held = false;
+      Object.keys(byT).forEach(function (tn) { chain = chain.then(function () {
+        /* a failed message leaves the list only when it is really started again; your own WhatsApp takes one template at a time */
+        if (held || ST.busy) return;
         var t1 = S.tpls.filter(function (x) { return x.name === tn; })[0]; if (!t1) return; var a1 = acctFor(t1); if (!a1) return;
         var msgs = byT[tn].map(function (l) { return { to: M.mobile(l.to, a1.mobile || '10'), m10: l.to, name: l.name, text: l.text, vals: l.vals || [], parts: l.parts || 1 }; });
+        if (t1.kind === 'promo' && !M.promoOk()) { ST.msg = 'Promotional messages can only go between 10 am and 9 pm.'; A.show(); return; }
         ST.log = ST.log.filter(function (l) { return byT[tn].indexOf(l) < 0; });
-        run({ msgs: msgs, tpl: t1, acct: a1 }, 'resend');
-      });
+        if (a1.own) held = true;
+        return run({ msgs: msgs, tpl: t1, acct: a1 }, 'resend');
+      }); });
     }
   }
   /* its link in the App's menu (Utilities), like bankimp.js: the side menu only lists screens that have one (help-update, 27 Nov 2026) */

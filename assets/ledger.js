@@ -30,7 +30,7 @@
   }
   function wirePeriod(pane) {
     var s = $('[data-preset]', pane);
-    if (s) s.addEventListener('change', function () { var p = presets(NS.today())[s.value]; if (p) { A.range(p[0], p[1]); A.show(); } });
+    if (s) s.addEventListener('change', function () { var p = presets(NS.today())[s.value]; if (p) { A.range(p[0], p[1], s.value); A.show(); } });
   }
   /* Tally's Particulars: "To Sales", "By Cash" (R-18); narration under it */
   function oppText(d, acct) { return window.NSRep ? NSRep.opp(d, acct, function (a, dd) { return A.accName ? A.accName(a, dd) : a; }).text : ''; }
@@ -485,7 +485,7 @@
     }
     if (by === 'party') return { lvl: 'party', rows: smAgg(flat, function (x) { return key(x.party || 'Cash'); }, function (x) { return x.party || 'Cash'; }).sort(function (a, b) { return b.tot - a.tot; }) };
     var lines = [];
-    D.forEach(function (d) { var R = B.role(d), sg = /ret$/.test(R) ? -1 : 1; (d.items || []).forEach(function (it) { var a = lineAmt(it), g = a * num(it.gst) / 100; lines.push({ id: d.id, name: String(it.desc || '').trim(), hsn: String(it.hsn || '').trim() || '(no HSN)', n: 0, tx: sg * a, gst: sg * g, tot: sg * (a + g), qty: sg * num(it.qty || 0), unit: it.unit || '' }); }); });
+    D.forEach(function (d) { var R = B.role(d), sg = /ret$/.test(R) ? -1 : 1, noGst = d.kind === 'supply' || d.kind === 'plain' || d.withGst === false || d.noGst; (d.items || []).forEach(function (it) { var a = lineAmt(it), g = noGst ? 0 : a * num(it.gst) / 100; lines.push({ id: d.id, name: String(it.desc || '').trim(), hsn: String(it.hsn || '').trim() || '(no HSN)', n: 0, tx: sg * a, gst: sg * g, tot: sg * (a + g), qty: sg * num(it.qty || 0), unit: it.unit || '' }); }); });
     function bills(rows, kf) { var s = {}; lines.forEach(function (x) { var k = kf(x); (s[k] = s[k] || {})[x.id] = 1; }); rows.forEach(function (r) { r.n = Object.keys(s[r.kk != null ? r.kk : r.k] || {}).length; }); return rows; }   /* F2-7 */
     if (by === 'hsn') return { lvl: 'hsn', rows: bills(smAgg(lines, function (x) { return x.hsn; }), function (x) { return x.hsn; }).sort(function (a, b) { return b.tx - a.tx; }) };
     var o = {}; lines.forEach(function (x) { if (!x.name) return; var r = o[key(x.name)] || (o[key(x.name)] = { k: x.name, label: x.name, n: 0, qty: 0, unit: x.unit, tx: 0, gst: 0, tot: 0 }); r.qty += x.qty; r.tx += x.tx; r.gst += x.gst; r.tot += x.tot; });
@@ -575,7 +575,7 @@
     var t = $('[data-vrt]', pane); if (t) t.addEventListener('change', function () { vrT = t.value; A.show(); });
     var m = $('[data-vrm]', pane); if (m) m.addEventListener('change', function () { vrMode = m.value; A.show(); });
     var pb = $('[data-vrpdf]', pane); if (pb) pb.addEventListener('click', function () { pdf(pane, VRN[vrT] + ' ' + A.range()[1], VRN[vrT]); });
-    var xb = $('[data-vrxl]', pane); if (xb) xb.addEventListener('click', function () { var VL = vrList(), CC = cfCols(VL), rows = [[VRN[vrT], A.range()[0] + ' to ' + A.range()[1]], ['Date', 'Voucher', 'Party / account', 'Mode'].concat(CC.map(function (f) { return f.label; }), ['Amount'])]; VL.forEach(function (d) { rows.push([d.date, A.docName(d) + ' ' + (d.no || ''), B.partyName(d) || d.cat || '', d.mode || ''].concat(CC.length ? NSCF.colVals(CC, d) : [], [m2(num(A.amountOf(d)))])); }); NS.xlsx(fileName(A.bizName()) + '-' + vrT + '-register-' + A.range()[1] + '.xlsx', [{ name: 'Register', rows: rows }]); });
+    var xb = $('[data-vrxl]', pane); if (xb) xb.addEventListener('click', function () { var VL = vrList(), CC = cfCols(VL), rows = [[VRN[vrT], A.range()[0] + ' to ' + A.range()[1]], ['Date', 'Voucher', 'Party / account', 'Mode'].concat(CC.map(function (f) { return f.label; }), ['Amount'])]; VL.forEach(function (d) { rows.push([d.date, A.docName(d) + ' ' + (d.no || ''), B.partyName(d) || d.cat || '', d.mode || ''].concat(CC.length ? NSCF.colVals(CC, d) : [], [m2(d.type === 'oinc' ? num(d.amount) : num(A.amountOf(d)))])); }); NS.xlsx(fileName(A.bizName()) + '-' + vrT + '-register-' + A.range()[1] + '.xlsx', [{ name: 'Register', rows: rows }]); });
   });
 
   /* ---------- Cash and bank summary: opening, money in, money out and closing for each month ---------- */

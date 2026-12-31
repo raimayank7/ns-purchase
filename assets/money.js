@@ -48,7 +48,7 @@
   function wireOut(pane) {
     var p = $('[data-m-print]', pane), f = $('[data-m-pdf]', pane), c = $('[data-m-csv]', pane);
     if (p) p.addEventListener('click', function () { window.print(); });
-    var mp = $('[data-mpre]', pane); if (mp) mp.addEventListener('change', function () { var P = NS.periodPresets(NS.today())[mp.value]; if (P) { A.range(P[0], P[1]); A.show(); } });
+    var mp = $('[data-mpre]', pane); if (mp) mp.addEventListener('change', function () { var P = NS.periodPresets(NS.today())[mp.value]; if (P) { A.range(P[0], P[1], mp.value); A.show(); } });
     var xb = $('[data-m-xl]', pane); if (xb) xb.addEventListener('click', function () { if (CSV && NS.xlsx) NS.xlsx(PDFNAME.replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() + '.xlsx', [{ name: PDFNAME.slice(0, 30), rows: CSV }]); });
     if (f) f.addEventListener('click', function () { NS.sharePdf($$('[data-sheet]', pane), PDFNAME, 'a4', PDFNAME, ''); });
     if (c) c.addEventListener('click', function () { if (CSV) download(PDFNAME.replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase() + '.csv', CSV); });

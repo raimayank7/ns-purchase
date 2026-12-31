@@ -126,21 +126,24 @@
     if (o.tds) dd('tds', o.tds);
     if (o.adv) dd('adv', o.adv);
     if (o.loan) dd('loan', o.loan);
-    if (user.other) dd('other', user.other);
+    if (user.other) dd('other', num(user.other));
     var dt = ded.reduce(function (s, l) { return s + l.amt; }, 0);
     return { emp: emp, ym: ym, days: days, paid: paid, earn: earn, ded: ded, gross: gross, dedTotal: dt, net: gross - dt, erPf: erPf, erEsi: erEsi, erLwf: erLwf,
       pfWage: pfW, esiWage: esiW, taxable: taxable, ot: { hours: hours, rate: ot.rate, amt: num(amtOf.ot) }, struct: st, pf: pfl, esiL: esl,
       amt: function (id) { var l = earn.concat(ded).filter(function (x) { return x.head === id; })[0]; return l ? l.amt : 0; } };
   };
   /* the employee's taxable salary for a full month by the structure (for the projection of the months still to come) */
-  N.monthTaxable = function (emp, ym, heads) { var st = N.structFor(emp, ym); return (heads || N.HEADS).filter(function (h) { return h.kind === 'earn' && h.tax && !h.off && (h.calc === 'att' || h.calc === 'flat'); }).reduce(function (s, h) { return s + num(st[h.id]); }, 0) + (st._extra || []).reduce(function (s, x) { return s + num(x.amt); }, 0); };
+  N.monthTaxable = function (emp, ym, heads) { var st = N.structFor(emp, ym), H = (heads || N.HEADS).filter(function (h) { return h.kind === 'earn' && !h.off; }), amt = {};
+    H.forEach(function (h) { if (h.calc === 'att' || h.calc === 'flat') amt[h.id] = rup(num(st[h.id])); });
+    H.forEach(function (h) { if (h.calc === 'pct') amt[h.id] = rup((h.of || []).reduce(function (s, id) { return s + num(amt[id]); }, 0) * (st[h.id] != null && st[h.id] !== '' ? num(st[h.id]) : num(h.pct)) / 100); });
+    return H.reduce(function (s, h) { return s + (h.tax ? num(amt[h.id]) : 0); }, 0) + (st._extra || []).reduce(function (s, x) { return s + num(x.amt); }, 0); };
 
   /* ---------- salary advance recovery (T-B18): sadv { plan: { emi, from 'YYYY-MM', months } } ---------- */
   /* the instalment of month ym: the smaller of the EMI and what is still owed (owed = advances given - recovered so far) */
   N.advEmi = function (owed, plans, ym) {
     owed = num(owed); if (!(owed > 0)) return 0;
     var emi = 0;
-    (plans || []).forEach(function (p) { if (!p || !p.from || ym < p.from) return; if (num(p.months) && ym >= N.addM(p.from, num(p.months)) && owed <= 0) return; emi += num(p.emi); });
+    (plans || []).forEach(function (p) { if (!p || !p.from || ym < p.from) return; if (num(p.months) && ym >= N.addM(p.from, num(p.months))) return; emi += num(p.emi); });
     return rup(Math.min(emi, owed));
   };
 
@@ -181,7 +184,8 @@
      per punch) or in / out (one row per day). cfg.shift = { start '09:30', grace 10 (minutes), half 4 (hours for a half day),
      full 8 (hours for a full day), otAfter 9 (hours after which overtime counts) }.
      Returns { month: { empId: { d: {day: 'P'|'H'|'A'}, ot, late } }, matched, unknown: [ids], bad: [rows] }. */
-  function hm(s) { var m = /(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*(am|pm)?/i.exec(String(s || '')); if (!m) return null; var h = +m[1] % 24, mi = +m[2]; if (m[3]) { if (/pm/i.test(m[3]) && h < 12) h += 12; if (/am/i.test(m[3]) && h === 12) h = 0; } return h * 60 + mi; }
+  function hm(s) { var x = /^(?:0|\d{5})(\.\d+)$/.exec(String(s || '').trim()); if (x) return Math.round(+x[1] * 1440) % 1440;   /* Excel time cell: day fraction, or date serial with a time */
+    var m = /(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*(am|pm)?/i.exec(String(s || '')); if (!m) return null; var h = +m[1] % 24, mi = +m[2]; if (m[3]) { if (/pm/i.test(m[3]) && h < 12) h += 12; if (/am/i.test(m[3]) && h === 12) h = 0; } return h * 60 + mi; }
   function ymd(s) {
     s = String(s || '').trim(); var m;
     if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) return m[1] + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[3]).padStart(2, '0');

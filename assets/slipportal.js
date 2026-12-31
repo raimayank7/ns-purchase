@@ -116,8 +116,11 @@
   }
   function resetPin(id) {
     var r = C.emps[id]; if (!r) return Promise.resolve({ ok: false });
+    var was = { pin: r.pin, salt: r.salt }, back = function () { r.pin = was.pin; r.salt = was.salt; };
     r.pin = P.genPin(); r.salt = P.genSalt();
-    return save().then(function () { return upload([id]); }).then(function (x) { return save().then(function () { return x; }); });
+    /* a PIN that did not reach the server is not kept: the old one still opens the payslips */
+    return save().then(function () { return upload([id]); }).then(function (x) { if (!x.ok) back(); return save().then(function () { return x; }); },
+      function (e) { back(); return save().then(function () { throw e; }); });
   }
 
   /* ---------- printing ---------- */
@@ -219,7 +222,7 @@
       post('/admin/retention', { code: C.code, admin: C.admin, months: n }).then(function (r) {
         if (!r.ok) { NS.toast(why(r), 'bad'); return; }
         var cut = cutoff(n), before = C.months.length; C.months = C.months.filter(function (m) { return m >= cut; });
-        save().then(function () { return before !== C.months.length ? upload(null) : { ok: true }; }).then(function () { return save(); }).then(function () { NS.toast(T('done')); draw(); });
+        save().then(function () { return before !== C.months.length ? upload(null) : { ok: true }; }).then(function (u) { return save().then(function () { NS.toast(u.ok ? T('done') : why(u), u.ok ? '' : 'bad'); draw(); }); });
       });
     });
     q('[data-spd-off]', function () { var off = !C.off; post('/admin/off', { code: C.code, admin: C.admin, off: off }).then(function (r) { if (!r.ok) { NS.toast(why(r), 'bad'); return; } C.off = off; save().then(function () { NS.toast(T(off ? 'now_off' : 'now_on')); draw(); }); }); });

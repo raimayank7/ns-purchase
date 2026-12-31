@@ -12,6 +12,8 @@
   var STOP = /^(m\/s|ms|messrs|traders|trader|enterprises|enterprise|pvt|ltd|private|limited|co|and|&|the|store|stores|agency|agencies|industries|industry|company|corporation|sons|brothers|bros)$/i;
   var SKIP_LINE = /(gstin|gst\s*no|invoice|bill\s*no|date|dated|state|phone|ph\b|mob|email|e-mail|website|www\.|bank|a\/c|ifsc|terms|subject|jurisdiction|signature|signatory|declaration|thank|received|e\.?\s*&?\s*o\.?\s*e|authori[sz]ed|total|sub\s*total|taxable|cgst|sgst|utgst|igst|round|grand|payable|amount\s*in\s*words|rupees|only\b|pan\b|hsn|description|particulars|s\.?\s*no|sr\.?\s*no|qty|quantity|rate|amount|कुल|बिल|दिनांक|तारीख)/i;
 
+  var ROUND_OFF = /\bround(?:ed|ing)?(?:[\s\-.]*(?:[o0]ff?\b|adj|amount|amt)|[^a-z]*$)|\brounding\b/i;
+
   function r2(n) { return Math.round((+n + Number.EPSILON) * 100) / 100; }
   function ascii(s) { return String(s == null ? '' : s).replace(/[०-९]/g, function (c) { return String(c.charCodeAt(0) - 0x0966); }).replace(/[٠-٩]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); }); }
   function norm(s) { return ascii(s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/₹|\bRs\.?\b|\bINR\b/gi, ' ').replace(/[|¦]/g, ' ').replace(/\r/g, ''); }
@@ -137,10 +139,10 @@
       var hit = sup.filter(function (p) { return String(p.gstin || '').toUpperCase().replace(/\s/g, '') === g.g; })[0] || (parties || []).filter(function (p) { return String(p.gstin || '').toUpperCase().replace(/\s/g, '') === g.g; })[0];
       if (hit) return { by: 'gstin', party: hit, g: g };
     }
-    var low = String(text || '').toLowerCase(), best = null;
+    var low = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9\u0900-\u0963\u0966-\u097f]+/g, ' ') + ' ', best = null;   /* whole words only */
     sup.forEach(function (p) {
       var tk = tokens(p.name); if (!tk.length) return;
-      var found = tk.filter(function (w) { return low.indexOf(w) >= 0; }).length;
+      var found = tk.filter(function (w) { return low.indexOf(' ' + w + ' ') >= 0; }).length;
       if (found === tk.length && (!best || tk.length > best.n)) best = { p: p, n: tk.length };
     });
     if (best) return { by: 'name', party: best.p, g: cand[0] || null };
@@ -150,20 +152,25 @@
   /* an item row: the last number is the amount; two numbers before it multiply to the amount (qty x rate) */
   function itemRow(l) {
     var nums = numbers(l); if (nums.length < 3) return null;
-    var pct = nums.filter(function (x) { return x.pct; }).map(function (x) { return x.n; })[0];
+    var pcts = nums.filter(function (x) { return x.pct; }).map(function (x) { return x.n; });
+    var pct = pcts.length === 2 && pcts[0] === pcts[1] ? pcts[0] * 2 : pcts[0];   /* equal CGST% and SGST% columns: the item rate is both together */
     var plain = nums.filter(function (x) { return !x.pct; });
     if (plain.length < 3) return null;
     var amt = plain[plain.length - 1], head = plain.slice(0, -1), hsn = '';
     var hi = -1; head.forEach(function (x, i) { if (hi < 0 && /^\d{4}(\d{2}(\d{2})?)?$/.test(x.raw.replace(/,/g, '')) && x.n >= 1000 && x.at > 3) hi = i; });
     var cands = head.map(function (x, i) { return { x: x, i: i }; }).filter(function (c) { return c.i !== hi && c.x.n > 0; });
     var best = null;
-    for (var a = 0; a < cands.length; a++) for (var b = 0; b < cands.length; b++) {
+    function search() { for (var a = 0; a < cands.length; a++) for (var b = 0; b < cands.length; b++) {
       if (a === b) continue;
       var q = cands[a].x.n, r = cands[b].x.n;
       if (cands[a].x.at > cands[b].x.at) continue;   /* quantity stands left of the rate */
       var diff = Math.abs(q * r - amt.n);
       var tol = Math.max(1, amt.n * 0.006);
       if (diff <= tol && (!best || diff < best.diff - 1e-9 || (Math.abs(diff - best.diff) < 1e-9 && cands[b].x.at - cands[a].x.at < best.gap))) best = { q: q, r: r, diff: diff, gap: cands[b].x.at - cands[a].x.at, qa: cands[a].x, ra: cands[b].x };
+    } }
+    search();
+    if (!best && hi >= 0) {   /* the four digit number was not an HSN code after all: a rate such as 1250 */
+      hi = -1; cands = head.map(function (x, i) { return { x: x, i: i }; }).filter(function (c) { return c.x.n > 0; }); search();
     }
     if (!best) return null;
     if (hi >= 0) hsn = head[hi].raw.replace(/,/g, '');
@@ -194,24 +201,28 @@
 
     /* labelled amounts: the number at the end of the line (not a % figure) */
     var lab = { taxable: [], cgst: [], sgst: [], igst: [], round: [], total: [], rate: { cgst: null, sgst: null, igst: null } };
+    var net = [];
     ls.forEach(function (l) {
       var low = l.toLowerCase(), v = lastNum(l);
       var pcts = numbers(l).filter(function (x) { return x.pct; }).map(function (x) { return x.n; });
-      if (/round/.test(low) && v) { var neg = /-\s*\d/.test(l) || /\(\s*-?\d/.test(l); lab.round.push(neg ? -Math.abs(v.n) : v.n); return; }
+      if (ROUND_OFF.test(low) && v) { var neg = /-\s*\d/.test(l) || /\(\s*-?\d/.test(l); lab.round.push(neg ? -Math.abs(v.n) : v.n); return; }
       if (/\bigst\b|\bi\.?g\.?s\.?t\b/.test(low) && v) { lab.igst.push(v.n); if (pcts.length) lab.rate.igst = pcts[0]; return; }
       if (/\bcgst\b|central\s*(gst|tax)/.test(low) && v) { lab.cgst.push(v.n); if (pcts.length) lab.rate.cgst = pcts[0]; return; }
       if (/\b(sgst|utgst)\b|state\s*(gst|tax)/.test(low) && v) { lab.sgst.push(v.n); if (pcts.length) lab.rate.sgst = pcts[0]; return; }
-      if (/taxable|before\s*tax|net\s*amount|कर\s*योग्य/.test(low) && v) { lab.taxable.push(v.n); return; }
+      if (/taxable|before\s*tax|कर\s*योग्य/.test(low) && v) { lab.taxable.push(v.n); return; }
+      if (/net\s*amount/.test(low) && v) { net.push(v.n); return; }
       if (/(grand\s*total|total\s*amount|total\s*invoice|invoice\s*(total|value|amount)|net\s*payable|amount\s*payable|bill\s*amount|कुल\s*(राशि|योग)?|payable)/.test(low) && v && !/in\s*words|rupees/.test(low)) lab.total.push(v.n);
       else if (/^\s*total\b/.test(low) && v && !/qty|tax\b|gst/.test(low)) lab.total.push(v.n);
     });
+    /* 'Net Amount' is the taxable value only when no line says taxable; beside a smaller taxable value it is the bill total */
+    if (!lab.taxable.length) lab.taxable = net; else net.forEach(function (n) { if (n > Math.max.apply(null, lab.taxable)) lab.total.push(n); });
     out.cgst = lab.cgst.length ? Math.max.apply(null, lab.cgst) : 0;
     out.sgst = lab.sgst.length ? Math.max.apply(null, lab.sgst) : 0;
     out.igst = lab.igst.length ? Math.max.apply(null, lab.igst) : 0;
     out.round = lab.round.length ? lab.round[0] : 0;
 
     /* item rows, between the header row and the totals */
-    ls.forEach(function (l) { if (/^\s*(gstin|gst\s*no|gst|ph|phone|mob|pan|state|bill\s*to|ship\s*to|invoice|inv|date|e-?way|bank|a\/c|ifsc|vehicle|place)\b/i.test(l) || findGstins([l]).length) return; var it = itemRow(l); if (it && !/(cgst|sgst|igst|taxable|total|round)/i.test(l.slice(0, 30))) out.items.push(it); });
+    ls.forEach(function (l) { if (/^\s*(gstin|gst\s*no|gst|ph|phone|mob|pan|state|bill\s*to|ship\s*to|invoice|inv|date|e-?way|bank|a\/c|ifsc|vehicle|place)\b/i.test(l) || findGstins([l]).length) return; var it = itemRow(l); if (it && !/(cgst|sgst|igst|taxable|total)/i.test(l.slice(0, 30)) && !ROUND_OFF.test(l)) out.items.push(it); });
     var sumItems = r2(out.items.reduce(function (a, x) { return a + x.amt; }, 0));
     out.taxable = lab.taxable.length ? Math.max.apply(null, lab.taxable) : (out.items.length ? sumItems : 0);
     out.status.taxable = lab.taxable.length ? 'ok' : out.items.length ? 'check' : 'missing';

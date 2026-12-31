@@ -252,7 +252,7 @@
       var l = BS.lines[e.i]; if (!e.kind) e = Object.assign({}, e, { kind: 'susp' });
       if (A.closedMsg && A.closedMsg(l.date)) { skipped++; return; }
       var r = I.records(e, l, o); if (!r) return;
-      recs.push(r); made.push({ line: l, kind: e.kind, name: e.name, from: e.from });
+      recs.push(r); made.push({ line: l, kind: e.kind, name: e.name, from: e.from, to: e.to, led: e.led });
       if ((e.kind === 'in' || e.kind === 'out') && e.name && !have[key(e.name)]) newParties[key(e.name)] = { name: e.name, role: e.kind === 'in' ? 'customer' : 'supplier' };
     });
     var all = Object.keys(newParties).map(function (k) { return ['party', newParties[k]]; }).concat(recs.map(function (r) { return ['doc', r]; })), done = 0;
@@ -360,7 +360,7 @@
       '<td class="l bi-do">' + (dis ? state : nameBox + billSel + chg + kwl + (e.status === 'new' && e.kind && e.problem ? '<span class="sb-note bad">' + esc(BI(e.problem)) + '</span>' : state)) + '</td></tr>';
   }
   function matches(e) {
-    if (filt !== 'all' && !(filt === 'todo' ? e.status === 'new' : filt === 'ready' ? e.post : filt === 'susp' ? e.status === 'new' && e.susp : !e.post && e.status === 'new')) return false;
+    if (filt !== 'all' && !(filt === 'todo' ? e.status === 'new' : filt === 'ready' ? e.post : filt === 'susp' ? e.status === 'new' && e.susp : filt === 'guess' ? e.status === 'new' && e.conf === 'guess' && !e.edited : !e.post && e.status === 'new')) return false;
     if (!find) return true;
     var l = BS.lines[e.i], t = (l.desc + ' ' + l.ref + ' ' + (e.name || '') + ' ' + (l.dr || l.cr)).toLowerCase();
     return find.split(/\s+/).every(function (w) { return t.indexOf(w) >= 0; });

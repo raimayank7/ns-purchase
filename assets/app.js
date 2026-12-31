@@ -454,7 +454,7 @@
     var sales = function (pred) { return r2(D.filter(function (d) { return B.role(d) === 'sale' && pred(d.date || ''); }).reduce(function (a, d) { return a + num(d.total); }, 0)); };
     var recv = 0, pay = 0;
     Object.keys(P).forEach(function (k) { if (P[k].bal > 0) recv += P[k].bal; else pay -= P[k].bal; });
-    var bw = B.bills(D, bizName()).bills.filter(function (b) { return b.side === 'recv'; }).sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(0, 6);
+    var bw = B.bills(D, bizName()).bills.filter(function (b) { return b.side === 'recv' && (b.due || b.date) < today; }).sort(function (a, b) { return a.date.localeCompare(b.date); }).slice(0, 6);
     var tiles = [['today', sales(function (x) { return x === today; }), '#sales'], ['month', sales(function (x) { return x.slice(0, 7) === mon; }), '#sales'],
       ['recv', r2(recv), '#dues'], ['pay', r2(pay), '#dues/pay'], ['cashin', A.cash || 0, '#cash'], ['bank', bankSum(A), '#cash/bank']];
     var recent = D.filter(function (d) { return B.role(d); }).sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.updated || 0) - (a.updated || 0); }).slice(0, 8);
@@ -610,8 +610,8 @@
 
   var stFrom = '', stTo = '';
   /* the report period: one for every report (NS.period, ERP review R-3); f / t change it */
-  function range(f, t) {
-    if (NS.period) { if (f || t) NS.periodSet(f, t); var p = NS.period(); stFrom = p.from; stTo = p.to; needYears(stFrom); return [stFrom, stTo]; }
+  function range(f, t, pre) {
+    if (NS.period) { if (f || t) NS.periodSet(f, t, pre); var p = NS.period(); stFrom = p.from; stTo = p.to; needYears(stFrom); return [stFrom, stTo]; }
     if (f) stFrom = f; if (t) stTo = t; if (!stTo) stTo = NS.today(); if (!stFrom) stFrom = fyStart(stTo); return [stFrom, stTo];
   }
   /* follow-ups on dues: when a party was last reminded and the date it promised to pay (data home meta 'followups', per business) */
@@ -861,7 +861,7 @@
   /* these App screens have no number box: a 'manual' series still gets the next number here */
   function nxAuto(x) { return x.manual ? x.head + String(x.n).padStart(x.width, '0') + x.suffix : x.no; }
   /* App expenses keep our own voucher number in vno (no is the supplier's bill no.) */
-  function vnoDocs() { return mine().filter(function (d) { return d.type === 'exp'; }).map(function (d) { return { id: d.id, type: 'exp', no: d.vno, date: d.date, seller: d.seller, vt: d.vt }; }); }
+  function vnoDocs() { return mine().filter(function (d) { return d.type === 'exp'; }).map(function (d) { return { id: d.id, type: NS.nxDocType('exp'), no: d.vno, date: d.date, seller: d.seller, vt: d.vt }; }); }
   /* the engine's options for an App voucher of this business (type, default prefix, date); receipts keep refund vouchers out of their series */
   function nxApp(type, pre, date) {
     var tag = ''; try { tag = localStorage.getItem('ns-sf-tag') || ''; } catch (e) {}
@@ -1080,7 +1080,7 @@
       var r = rec || o.draft || { date: today, items: [{ desc: '', hsn: '', qty: 1, rate: '', gst: o.quick ? qeGst() : 18 }], round: !(o.quick && qeP().round === false), buyer: { name: party } };   /* o.draft: a purchase bill read from a photo (billscan.js), not saved until confirmed */
       var pm = C.party.filter(function (p) { return key(p.name) === key(party); })[0] || {}, sale = kind === 'sale';
       var bm = NS.bizMode(BIZ, CFG); F.acctMode = !bm.inv; F.noGstCol = sale && !bm.gst; F.noBatch = !bm.batch;   /* ERP C-9: features change what the entry screen asks for */
-      if (sale && !rec) { r.no = F.autoNo = NS.nextInvNo(C.doc, bizName(), today, CFG); r.noGst = /^(comp|unreg)$/.test(BIZ.reg || '') || !String(BIZ.gstin || '').trim();   /* no GSTIN: a bill of supply, never GST (F1-7) */ r.round = (CFG.invoice || {}).round !== false; }
+      if (sale && !rec) { r.no = F.autoNo = NS.nextInvNo(C.doc, bizName(), today, CFG); r.noGst = /^(comp|unreg)$/.test(BIZ.reg || '') || !String(BIZ.gstin || '').trim();   /* no GSTIN: a bill of supply, never GST (F1-7) */ r.round = !(o.quick && qeP().round === false) && (CFG.invoice || {}).round !== false; }
       h = '<div class="fg">' + fld('f-party', T(sale ? 'cust' : 'supp'), inp('f-party', party, { req: 1, list: 'dl-party' }) + partyList(sale ? 'customer' : 'supplier')) +
         fld('f-gstin', sale ? T('qe_gstin') : T('gstin'), inp('f-gstin', (r.buyer && r.buyer.gstin) || pm.gstin || '', { ltr: 1 })) +
         fld('f-state', sale ? T('qe_state') : T('state'), sel('f-state', (r.buyer && r.buyer.state) || pm.state || (BIZ.state || ''), [['', '—']].concat(NS.STATES.map(function (s) { return [s[0], s[0] + ' · ' + NS.stateLoc(s[0])]; })))) +
@@ -1206,6 +1206,7 @@
     if (b1) { $('label', b1).textContent = T(dir === 'xfer' ? 'bankfrom' : 'bankacct'); }
     if (b2) b2.hidden = dir !== 'xfer';
   }
+  var LWAS = new WeakMap();   /* the unit a line's rate is for, kept while the new one is being typed */
   function onFormInput(e) {
     var id = e.target.id || '';
     if (id === 'f-mode' || id === 'f-cst') chqShow();
@@ -1213,7 +1214,7 @@
     if (id === 'f-dir' && F.kind === 'contra') contraShow();
     if (id === 'f-side' && $('#f-party', form) && F.kind === 'ob') obShow();
     if (id === 'f-photo') { if (e.type === 'change' && e.target.files[0]) shrinkPhoto(e.target.files[0]).then(function (u) { F.photo = u; drawPhoto(); }).catch(function () { NS.toast(T('photobad'), 'bad'); }); return; }
-    if (F.lines && e.target.hasAttribute('data-li')) { var i = +e.target.getAttribute('data-li'), k = e.target.getAttribute('data-lk'), was = F.lines[i][k]; F.lines[i][k] = e.target.value; if (k === 'desc') fillItem(i); if (k === 'unit' && e.type === 'change') unitRate(i, was); drawSum(); return; }
+    if (F.lines && e.target.hasAttribute('data-li')) { var i = +e.target.getAttribute('data-li'), k = e.target.getAttribute('data-lk'), was = F.lines[i][k]; F.lines[i][k] = e.target.value; if (k === 'desc') fillItem(i); if (k === 'unit') { var L = F.lines[i]; if (!LWAS.has(L)) LWAS.set(L, was); if (e.type === 'change') { unitRate(i, LWAS.get(L)); LWAS.delete(L); } } drawSum(); return; }
     if (F.lines && /f-(nogst|round|state)/.test(id)) drawSum();
     /* the first two digits of a GSTIN are the supplier's state code */
     if (id === 'f-gstin') { var st = e.target.value.trim().slice(0, 2); if (/^\d\d$/.test(st) && NS.stateName(st)) { $('#f-state', form).value = st; drawSum(); } }
@@ -1224,12 +1225,17 @@
   }
   /* TDS asked both ways on Money received and Money paid: the box that is saved (received: rupees, paid: rate) and its twin.
      Received: the customer paid amount = bill - TDS, so rate = TDS / (amount + TDS). Paid: TDS = rate x amount of the bill. */
+  /* the rate with the fewest decimals (2 or more) that gives back the rupees typed: only the rate is saved */
+  function tdsPaidRate(v, amt) {
+    var d = 2, k = v / amt * 100; while (d < 10 && r2(amt * +k.toFixed(d) / 100) !== r2(v)) d++;
+    return v ? +k.toFixed(d) : '';
+  }
   function tdsPair(id) {
     var a = $('#f-tds', form), x = $('#f-tdsx', form); if (!a || !x) return;
     var out = F.kind === 'mout', amt = num($('#f-amt', form).value), fix = function (n) { return n ? String(+n.toFixed(2)) : ''; };
     if (id === 'f-tdsx') {
       var v = num(x.value);
-      a.value = !x.value.trim() ? '' : out ? (amt ? fix(v / amt * 100) : '') : (v > 0 && v < 100 && amt ? String(tdsIn(v, amt)) : '');
+      a.value = !x.value.trim() ? '' : out ? (amt ? String(tdsPaidRate(v, amt)) : '') : (v > 0 && v < 100 && amt ? String(tdsIn(v, amt)) : '');
     } else {
       var s = num(a.value), base = out ? 0 : tdsBase(amt + s);
       x.value = !a.value.trim() ? '' : out ? (amt ? String(r2(amt * s / 100)) : '') : (base ? fix(s / base * 100) : '');
@@ -1361,7 +1367,8 @@
     if ($('#f-lcby', form)) d.lcBy = $('#f-lcby', form).value || undefined;   /* ERP round 2, I-14 */
     d.charges = chgOut();
     if ($('#f-due', form)) d.due = $('#f-due', form).value; else d.orig = { no: $('#f-orig', form).value.trim() };
-    var t = B.itemTotals(d), total = r2(t.taxable + t.cgst + t.sgst + t.igst);   /* IGST when the supplier's state differs from ours */
+    if (F.rec && F.rec.tcs) d.tcs = F.rec.tcs;   /* TCS of a saved or imported bill */
+    var t = B.itemTotals(d), total = r2(t.taxable + t.cgst + t.sgst + t.igst + t.tcs);   /* IGST when the supplier's state differs from ours */
     d.total = d.round ? Math.round(total) : total;
     d.tax = { taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, igst: t.igst };
     return d;
@@ -1425,9 +1432,11 @@
       seller: sellerCopy(), buyer: { name: b.buyer.name, addr: '', city: '', pin: '', state: b.buyer.state, gstin: b.buyer.gstin, phone: '' }, ship: null, einv: null, irn: null,
       items: b.items.map(function (it) { return Object.assign({}, it, { disc: it.disc || '' }); }), round: b.round, comp: true, notes: inv.notes || '', terms: inv.terms || '',
       status: 'unpaid', copyLabel: 'orig', valid: '', charges: chgOut(), tcs: { on: false, rate: '', base: 'total', sec: '' }, rec: null };
+    /* a saved bill keeps what this form has no box for */
+    if (F.rec) ['irn', 'einv', 'tcs', 'pos', 'rc', 'recv', 'ref', 'notes', 'terms', 'paper', 'design', 'copies', 'copyLabel', 'valid', 'deliv', 'orig', 'reason'].forEach(function (k) { if (F.rec[k] !== undefined) d[k] = F.rec[k]; });
     var pm = C.party.filter(function (p) { return key(p.name) === key(d.buyer.name); })[0];
     if (pm) ['addr', 'city', 'pin', 'phone'].forEach(function (k) { if (pm[k]) d.buyer[k] = pm[k]; });
-    var t = B.itemTotals(d), total = r2(t.taxable + t.cgst + t.sgst + t.igst);
+    var t = B.itemTotals(d), total = r2(t.taxable + t.cgst + t.sgst + t.igst + t.tcs);
     d.total = d.round ? Math.round(total) : total;
     d.tax = { taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, igst: t.igst };
     if ($('#f-sl', form)) d.sl = $('#f-sl', form).value.trim();   /* A-9: sales ledger of this bill */
@@ -1574,7 +1583,7 @@
     if (k === 'sale') {
       d = saleFromForm(); delete d.tax;
       /* F1-11: changing a saved sale bill keeps it (same id, paid status, ship-to and dispatch), never a second copy */
-      if (F.rec) d = Object.assign(JSON.parse(JSON.stringify(F.rec)), d, { id: F.rec.id, status: F.rec.status, paidBy: F.rec.paidBy, ship: d.ship || F.rec.ship || null, disp: d.disp || F.rec.disp });
+      if (F.rec) d = Object.assign(JSON.parse(JSON.stringify(F.rec)), d, { id: F.rec.id, status: F.rec.status, paidBy: F.rec.paidBy, ship: $('#f-shipon', form) ? d.ship : F.rec.ship || null, disp: $('#f-dpthrough', form) ? d.disp || null : F.rec.disp });
       if (!d.items.length) { NS.toast(T('need', { f: T('items') }), 'bad'); return; }
       var lb1 = lineBad(d, form); if (lb1) { NS.toast(lb1[1], 'bad'); if (lb1[0]) lb1[0].focus(); return; }
       /* the number is checked against the saved bills NOW, not the list read when the form opened: another tab or a second person

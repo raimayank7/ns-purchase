@@ -149,7 +149,7 @@
     if (!c.checked) { amt.value = ''; return; }
     var side = box.getAttribute('data-side'), lineAmt = num(($('#jl-' + (side === 'pay' ? 'd' : 'c') + '-' + i, f) || {}).value);
     var used = $$('[data-bwamt]', box).reduce(function (s, x) { return x === amt ? s : s + num(x.value); }, 0), mx = num(c.getAttribute('data-max'));
-    amt.value = String(r2(lineAmt ? Math.max(0, Math.min(mx, lineAmt - used)) : mx) || mx);
+    amt.value = String(r2(lineAmt ? Math.max(0, Math.min(mx, lineAmt - used)) : mx));   /* 0 when the line is used up */
   });
 
   /* ---------- A-13: opening balance typed bill by bill (app.js ob form) ---------- */

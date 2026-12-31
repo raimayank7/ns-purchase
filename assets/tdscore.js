@@ -119,7 +119,8 @@
       if ((d.type === 'pbill' && d.kind !== 'return' || d.type === 'exp') && d.tds) { s = T.secOf(d.tds.sec); b = num(d.tds.billBase != null ? d.tds.billBase : d.tds.base); t = num(d.tds.amt); }
       else if (d.type === 'voucher' && d.tdsSec) { s = T.secOf(d.tdsSec); b = (d.lines || []).reduce(function (a, l) { return a + num(l.amt); }, 0); t = r2(b * num(d.tdsRate) / 100); if (d.forBill) b = 0; }   /* a payment against a bill: its bill was already counted */
       if (s !== sec) return;
-      o.base = r2(o.base + b); o.tds = r2(o.tds + t); if (!t) o.free = r2(o.free + b); else if (d.tds && d.tds.catchup || t) o.free = 0; if (d.date.slice(0, 7) === ym) o.month = r2(o.month + b);
+      o.base = r2(o.base + b); o.tds = r2(o.tds + t); /* contractors (194C): a single large bill takes TDS on itself only; earlier untaxed bills stay 'free' until the year limit is crossed */
+      if (!t) o.free = r2(o.free + b); else if (s !== 'c' || o.base > 100000 || (d.tds && d.tds.catchup)) o.free = 0; if (d.date.slice(0, 7) === ym) o.month = r2(o.month + b);
     });
     return o;
   };

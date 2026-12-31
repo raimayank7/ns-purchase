@@ -215,12 +215,12 @@
         var isCash = key(party) === key(L.cash);
         var pname = led(party, isCash ? 'cash' : buy ? 'creditor' : 'debtor', o0); v.party = pname;
         if (gstin && !isCash) { var pl = ledgers[key(pname)]; if (!pl.gstin) pl.gstin = gstin; if (st) pl.state = st; }
-        var credits = 0, total = null, tax = { cgst: 0, sgst: 0, igst: 0, cess: 0 }, roundGiven = null;
+        var credits = 0, total = null, totals = [], tax = { cgst: 0, sgst: 0, igst: 0, cess: 0 }, roundGiven = null;
         g.rows.forEach(function (o, i) {
           var q = num(o.qty), rt = num(o.rate), dp = num(o.disc);
           var tv = has(o, 'taxable') ? num(o.taxable) : has(o, 'amt') ? num(o.amt) : q && rt ? r2(q * rt * (1 - dp / 100)) : 0;
           var rate = has(o, 'gst') ? TP.rate(o.gst) : null;
-          if (has(o, 'total')) { var tt = num(o.total); if (total == null) total = tt; else if (i > 0 && tt && Math.abs(tt - total) > 0.01) total = r2(total + tt); }
+          if (has(o, 'total')) totals.push(num(o.total));
           if (has(o, 'round')) roundGiven = r2((roundGiven || 0) + num(o.round));
           var c = num(o.cgst), s = num(o.sgst), ig = num(o.igst), ce = num(o.cess);
           var given = has(o, 'cgst') || has(o, 'sgst') || has(o, 'igst');
@@ -260,6 +260,8 @@
           if (ce) add(led(taxName('cess', buy, ''), 'tax', o), -k * ce);
         });
         v.gst.cgst = tax.cgst; v.gst.sgst = tax.sgst; v.gst.igst = tax.igst; v.gst.cess = tax.cess;
+        /* the same figure on every line is the bill total repeated; different figures are each line's own total */
+        if (totals.length) { var nz = totals.filter(Boolean); total = !nz.length ? 0 : nz.every(function (x) { return Math.abs(x - nz[0]) <= 0.01; }) ? nz[0] : r2(nz.reduce(function (a, x) { return a + x; }, 0)); }
         var sum = r2(credits + tax.cgst + tax.sgst + tax.igst + tax.cess);
         if (!sum && total == null) { err(o0, 'noamt'); return; }
         var ro = 0;

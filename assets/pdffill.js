@@ -14,11 +14,11 @@
   /* what each kind of box means, by words in its name (lower case, letters only) */
   var MAP = [
     ['gstin', /gstin|gst ?no|gstn/], ['tan', /\btan\b|tan ?no/], ['pan', /\bpan\b|pan ?no|permanent ?account/],
-    ['email', /e-?mail/], ['phone', /phone|mobile|contact ?no|tel/], ['pin', /\bpin\b|pin ?code|postal|zip/],
+    ['email', /e-?mail/], ['phone', /phone|mobile|contact ?no|\btel\b|telephone/], ['pin', /\bpin\b|pin ?code|postal ?code|zip/],
     ['state', /\bstate\b/], ['city', /city|town|district/], ['addr', /address|addr/], ['date', /\bdate\b|dated/], ['place', /\bplace\b/],
     ['name', /name|deductor|assessee|applicant|firm|company/]
   ];
-  function kindOf(n) { var s = String(n || '').toLowerCase().replace(/[_.\-\[\]0-9]+/g, ' '); for (var i = 0; i < MAP.length; i++) if (MAP[i][1].test(s)) return MAP[i][0]; return ''; }
+  function kindOf(n) { var s = String(n || '').toLowerCase().replace(/[_.\-\[\]0-9]+/g, ' '); if (/birth/.test(s)) return ''; for (var i = 0; i < MAP.length; i++) if (MAP[i][1].test(s)) return MAP[i][0]; return ''; }
   function source() {
     if (ST.who === 'biz') return A.biz() || {};
     var p = (A.data().party || []).filter(function (x) { return x && x.name === ST.who; })[0] || {};
