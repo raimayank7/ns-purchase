@@ -167,7 +167,7 @@
 
   /* MEM = what the data home gave last, SIG = its stamp (count and save times of every list, plus the settings): a screen
      shows from memory at once and is drawn again only when the stamp changed (owner, 2026-11-11: shortcuts felt stuck) */
-  var MEM = null, SIG = '', painted = false, readyFns = [];
+  var MEM = null, SIG = '', PSIG = '', painted = false, readyFns = [];
   function sigOf(r) {
     return r.slice(0, 4).map(function (L) { var s = 0; L.forEach(function (x) { s = (s + (x.updated || 0)) % 1e15; }); return L.length + ':' + s; }).join('|') + '|' + JSON.stringify([r[4] || 0, r[5] || 0, r[6] || 0, r[7] || 0]);
   }
@@ -175,8 +175,8 @@
   var linked = false;   /* ERP Round 1, C-1: once per App start, vouchers with no business id get the id of the one business their seller name matches */
   function load() {
     if (!linked && NSStore.linkBiz) { linked = true; return NSStore.linkBiz().then(load, load); }
-    return Promise.all(['biz', 'party', 'item'].map(function (s) { return NSStore.list(s); }).concat([NSStore.meta('settings'), NSStore.meta('groups'), NSStore.meta('followups'), NSStore.meta('banks'), NSStore.meta('carry')])).then(function (r0) {
-      var r = [r0[0], r0[1], r0[2], null, r0[3], r0[4], r0[5], r0[6]];
+    return Promise.all(['biz', 'party', 'item'].map(function (s) { return NSStore.list(s); }).concat([NSStore.meta('settings'), NSStore.meta('groups'), NSStore.meta('followups'), NSStore.meta('banks'), NSStore.meta('carry'), NSStore.meta('goneBiz')])).then(function (r0) {
+      var r = [r0[0], r0[1], r0[2], null, r0[3], r0[4], r0[5], r0[6], r0[8]];
       return yearDocs(r, r0[7] || {}).then(function (docs) { r[3] = docs; return r; });
     }).then(function (r) {
       apply(r);
@@ -249,14 +249,14 @@
     return true;
   }
   function apply(r) {
-      C = { biz: r[0], party: r[1], item: r[2], doc: r[3] }; CFG = r[4] || {}; GRP = r[5] || {}; FU = r[6] || {}; BANKS = r[7] || {};
+      C = { biz: r[0], party: r[1], item: r[2], doc: r[3] }; CFG = r[4] || {}; GRP = r[5] || {}; FU = r[6] || {}; BANKS = r[7] || {}; GONE = r[8] || {};
       NS.bizCache = C.biz;
       if (NS.cfgSplit(CFG, C.biz)) (NS.loadCfg ? NS.loadCfg() : NSStore.meta('settings', CFG)).catch(function () {});   /* settings per business: one-time copy. ERP Round 2: saved from a fresh read (NS.loadCfg splits and saves it), never the copy read at load, which could undo a settings save made a moment before */
       var RAW = CFG;
       var want = NS.curBiz();   /* this tab's business (another tab switching business never moves it) */
       BIZ = C.biz.filter(function (b) { return b.id === want; })[0] || C.biz.filter(function (b) { return b.id === CFG.defBiz; })[0] || C.biz[0] || null; if (BIZ && BIZ.id && BIZ.id !== want) try { sessionStorage.setItem('ns-app-biz', BIZ.id); } catch (e) {}
       if (!BIZ) {   /* no business master yet: use the seller name of the newest bill */
-        var d = C.doc.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }).filter(function (d) { return d.seller && d.seller.name; })[0];
+        var d = C.doc.slice().sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); }).filter(function (d) { return d.seller && d.seller.name && !(d.bizId && GONE[d.bizId]); })[0];
         if (d) BIZ = Object.assign({ id: '', name: d.seller.name }, d.seller);
       }
       CFG = NS.cfgFor(RAW, BIZ, C.biz);   /* the settings of this tab's business */
@@ -279,7 +279,7 @@
      The bank on the business record is the default bank (account 'bank'); extra banks live in data home meta 'banks' =
      { <business id>: [{ id, name, acc, ifsc, branch }] } and post to NSBooks.bankKey(name). A money entry keeps its bank in d.bacct.
      The "Bank account" choice shows only when the business has two or more banks and the payment mode goes through a bank. */
-  var BANKS = {};
+  var BANKS = {}, GONE = {};   /* GONE: ids of deleted companies (store.js goneBiz) */
   function banks(b) {
     return B.bankList(b || BIZ, BANKS, T('bankdef'));
   }
@@ -381,12 +381,12 @@
     if (MEM && !soft) { apply(MEM); paint(focus); first = true; }
     return load().then(function (changed) {
       if (mine_ !== showSeq || cur === 'do' || cur + '/' + arg !== want) return;
-      if (painted && !changed && (first || soft)) return;
+      if (painted && PSIG === SIG && (first || soft)) return;   /* PSIG: what the screen was last drawn from; two reads close together could leave the older drawing (1 Jan 2027) */
       if (soft && $('dialog[open]')) return;
       paint(focus && !first);
     });
   }
-  function paint(focus) { if (B.memo) B.memo(true); try { return paint0(focus); } finally { if (B.memo) B.memo(false); } }
+  function paint(focus) { PSIG = SIG; if (B.memo) B.memo(true); try { return paint0(focus); } finally { if (B.memo) B.memo(false); } }
   /* phone test 21 Nov: when the data home answers late, the screen may not draw again (nothing changed), so the line saying where the
      data is kept is put right on its own */
   document.addEventListener('ns-data', function () { var m = $('[data-mode]'); if (m && window.NSStore) m.textContent = T(NSStore.mode() === 'vault' ? 'vault' : 'local'); });   /* Stage 3: every panel of one drawing shares the same dues and balances */
@@ -399,6 +399,7 @@
          never shows it (it stays in the page for search engines); door sites (khata, cheque...) keep their intro until a business exists */
       document.documentElement.classList.toggle('app-in', !!BIZ || !DOOR);
       /* a business moving from other software starts with no business: the import screen makes it */
+      if (!BIZ) document.documentElement.classList.remove('sc-on');   /* no company: the Dashboard's logo-only look would hide the 'Add your business' card (1 Jan 2027) */
       if (!BIZ && cur === 'mig' && EXT.mig && !DOOR) { pane.innerHTML = EXT.mig.html(arg); if (EXT.mig.wire) EXT.mig.wire(pane, arg); return; }
       if (!BIZ) { pane.innerHTML = noBiz(); wireSample(pane); return; }
       /* a remembered party screen whose party was deleted (sample data removed): go to the dashboard */
@@ -424,7 +425,8 @@
   function noBiz() {
     /* the line saying data could not reach the data home sat in the hidden introduction: show it here while it matters */
     var lo = NSStore.mode() !== 'vault' ? '<p class="app-local" data-mode>' + esc(T('local')) + '</p>' : '';
-    return lo + '<div class="card"><h2>' + esc(T('nobiz')) + '</h2><p>' + esc(T('nobizp')) + '</p><p><a class="btn primary" href="' + myUrl('#biz/new') + '">' + esc(T('addbiz')) + '</a></p></div>' +
+    var kept = C.doc.some(function (d) { return d.bizId && GONE[d.bizId]; }) ? '<div class="card"><h3>Vouchers of a deleted company are still saved</h3><p>Bring the company back from the Recycle bin to see them again.</p><p><a class="btn" href="' + myUrl('#bin') + '">Open the Recycle bin</a></p></div>' : '';
+    return lo + kept + '<div class="card"><h2>' + esc(T('nobiz')) + '</h2><p>' + esc(T('nobizp')) + '</p><p><a class="btn primary" href="' + myUrl('#biz/new') + '">' + esc(T('addbiz')) + '</a></p></div>' +
       (EXT.mig && !DOOR ? '<div class="card"><h3>Moving from other software?</h3><p>Bring your parties, items, opening balances and past bills across from Tally, Evershine and others. The business is made for you.</p><p><a class="btn" href="#mig">Bring data from other software</a></p></div>' : '') +
       (window.NSSample && !DOOR ? '<div class="card sample-try"><h3>' + esc(T('sm_try')) + '</h3><p>' + esc(T('sm_tryp')) + '</p><p><button type="button" class="btn" data-sample>' + esc(T('sm_try')) + '</button></p></div>' : '');
   }
@@ -811,6 +813,7 @@
     }
     if (chipEl) { chipEl.hidden = !many; if (many) { chipEl.innerHTML = '<b>' + esc(BIZ.name) + '</b> <span aria-hidden="true">▾</span>'; chipEl.title = T('biz') + ' (F3)'; chipEl.setAttribute('aria-label', T('biz') + ': ' + BIZ.name); } }
     var sb = $('[data-s-biz]');
+    if (sb && !BIZ) { sb.textContent = ''; sb.hidden = true; }   /* the last company was deleted */
     if (sb && BIZ) { sb.textContent = BIZ.name; sb.hidden = false; sb.classList.toggle('can', many); if (many && !sb._bz) { sb._bz = 1; sb.addEventListener('click', function () { if (C.biz.length > 1) switchBiz(); }); } }
   }
   function setBiz(id) {
@@ -1771,7 +1774,7 @@
     T: T, B: B, addSection: function (name, html, wire) { EXT[name] = { html: html, wire: wire }; }, addHome: function (f) { HOME.push(f); }, cfg: function () { return CFG; }, show: show, openForm: openForm,
     newDoc: function (v) { var u = toolUrl(v) === '#' ? siteHome(v) : toolUrl(v); if (!openUrl(u)) location.href = u; },
     newDocs: function () { return NEWDOCS.filter(function (n) { return TOOLS.some(function (x) { return x[0] === n[0]; }) || INAPP[n[0]]; }).map(function (n) { return [n[0], NS.t(n[2] || 'Doc.' + n[1])]; }); },
-    mine: mine, needYears: needYears, years: function () { return YEARS; }, biz: function () { return BIZ; }, bizName: bizName, data: function () { return C; }, docName: docName, catName: catName, enName: enName, amountOf: amountOf,
+    mine: mine, needYears: needYears, years: function () { return YEARS; }, biz: function () { return BIZ; }, loaded: function () { return !!MEM; }, bizName: bizName, data: function () { return C; }, docName: docName, catName: catName, enName: enName, amountOf: amountOf,
     rowsHtml: rowsHtml, leftMap: leftMap, searchBar: searchBar, match: match, byDate: byDate, fyStart: fyStart, toolUrl: toolUrl, myUrl: myUrl, ldate: ldate,
     range: range, trail: function () { return trail; }, viewDoc: function (id) { viewDoc(id); },
     formDoc: function () { if (!F || !form) return null; var d = F.kind === 'sale' ? saleFromForm() : F.vd && F.vd.build ? F.vd.build() : null; if (d) { delete d.tax; if (F.rec && F.rec.id) d.id = F.rec.id; } return d; },
@@ -1879,6 +1882,18 @@
     NSStore.ready().then(route).then(function () { NSStore.persist().catch(function () {}); });
     window.addEventListener('focus', function () { if (cur !== 'do' && !$('dialog[open]')) show(false, true); });
     document.addEventListener('ns-data', function () { if (cur !== 'do' && !$('dialog[open]')) show(false, true); });
+    /* owner 1 Jan 2027: a company or its records deleted in My data (a screen inside the App) left the old company in the side panel
+       and the bottom bar. Deletes, restores and company changes made there are read again at once; the open My data screen stays. */
+    var goneT = 0;
+    document.addEventListener('ns-saved', function (e) {
+      var x = e.detail || {}; if (cur !== 'do' || !x.op || x.op === 'put' && x.store !== 'biz' || /^(bin|log|ver|meta)$/.test(x.store)) return;
+      clearTimeout(goneT); goneT = setTimeout(function () {
+        var was = BIZ && BIZ.id;
+        load().then(function () {
+          if ((BIZ && BIZ.id) !== was && shelf) $$('.fr-box:not(.cur)', shelf).forEach(function (b) { b.remove(); });   /* makers kept ready hold the old company */
+        }).catch(function () {});
+      }, 500);
+    });
     /* the App icon's own shortcuts (Dues, Money in and out, New invoice): with the App already open the browser only brings
        its window forward and hands the address here; without this they did nothing (owner, 2026-11-11) */
     try {
