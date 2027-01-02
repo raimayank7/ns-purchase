@@ -82,6 +82,7 @@
     var nd = NEWDOCS.filter(function (n) { return n[0] === site; })[0], k = (INAPP[site] || [])[3], nm = nd ? NS.t(nd[2] || 'Doc.' + nd[1]) : k ? NS.t(k) : site;
     if (/[?&]from=/.test(rest)) return T('fr_conv', { doc: nm });
     if (site === 'my') return NS.t('my.title');
+    if (site === 'promo') return /^\/offers\//.test(rest) ? NS.t('desk.v_offers') : 'Promote your business';   /* partner offers open here, inside the App (owner 2 Jan 2027) */
     if (site === 'web') { try { return new URL(decodeURIComponent(rest.slice(1))).hostname.replace('.niveshsahayak.in', ''); } catch (e) { return ''; } }
     if (site === 'page') return /^\/([a-z]{2,3}\/)?help\//.test(rest) ? NS.t('f.help') : /whats-new/.test(rest) ? NS.t('wn.title') : /^\/desktop\//.test(rest) ? NS.t('nav.desktop') : 'Nivesh Sahayak';
     return nd && !id && /^\/(\?|#|$)/.test(rest) ? T('fr_new', { doc: nm }) : nm;
